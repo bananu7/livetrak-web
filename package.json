@@ -16,7 +16,8 @@
   "dependencies": {
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "timingsrc": "^1.4.32"
+    "timingsrc": "^1.4.32",
+    "tus-js-client": "4.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

@@ -1,0 +1,73 @@
+.upload {
+    min-width: 600px;
+    max-width: 800px;
+    padding: 30px 50px;
+    text-align: left;
+
+    background-color: #0E395E;
+    box-shadow: 0px 0px 10px 10px rgba(0,0,0,0.3);
+    border-radius: 3px;
+}
+
+.upload h2 {
+    margin-top: 0;
+}
+
+.upload .warning {
+    color: #ffcf7a;
+}
+
+.upload label.pickFolder {
+    display: inline-block;
+    padding: 10px 20px;
+    border-radius: 3px;
+    background-color: #1A67AB;
+    cursor: pointer;
+}
+
+.upload label.pickFolder input {
+    display: none;
+}
+
+.upload label.folderName {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.upload label.folderName input {
+    padding: 6px;
+    font-family: monospace;
+    font-size: 1em;
+}
+
+.upload ul.fileList {
+    max-height: 320px;
+    overflow-y: auto;
+    padding-left: 20px;
+}
+
+.upload ul.fileList li.complete {
+    opacity: 0.6;
+}
+
+.upload ul.fileList progress {
+    width: 200px;
+    vertical-align: middle;
+}
+
+.upload > progress {
+    width: 100%;
+    height: 16px;
+}
+
+.upload .actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    margin-top: 20px;
+}
+
+.upload .actions button.primary {
+    background-color: #1A67AB;
+}
