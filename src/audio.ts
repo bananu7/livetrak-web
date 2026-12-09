@@ -117,7 +117,7 @@ export class AudioSystem {
         // TODO confirm with physical unit that the FX are indeed post-fader on master.
 
         /*
-            node --> gainNode -> muteNode --> EQ -> masterGain -> masterMute               ----> output
+            node --> gainNode -> muteNode --> EQ -> pan -> masterGain -> masterMute        ----> output
                  \                        \-> fxGain -> fxMasterGain -> [reverb] -> fxMute --/
                   \-> analyser 
         */
@@ -140,9 +140,8 @@ export class AudioSystem {
         muteNode.connect(fxGainNode);
         muteNode.connect(analyser); // PFL
         fxGainNode.connect(this.fxMasterGainNode);
-        // muteNode.connect(this.audioContext.destination); // TODO - eq bypass
 
-        const [eqController, eqNodes] = this.makeEqChain(muteNode, this.masterGainNode);
+        const [eqController, setEqBypass, eqNodes] = this.makeEqChain(muteNode, this.masterGainNode);
 
         // TODO analyser cleanup
         const deleter = () => {
@@ -156,7 +155,7 @@ export class AudioSystem {
             setGain: g => gainNode.gain.value = g,
             setMute: m => muteNode.gain.value = m ? 0 : 1,
             setFxSend: f => fxGainNode.gain.value = f,
-            setEqBypass: _eqBypass => {return;}, // TODO implement
+            setEqBypass,
             ...eqController
         };
 
@@ -177,10 +176,17 @@ export class AudioSystem {
         }
     }
 
-    private makeEqChain(sourceNode: AudioNode, destNode: AudioNode): [EqController, AudioNode[]] {
+    // EQ OFF on the L-12 bypasses the EQ (including low cut) but not pan:
+    /*
+        source --> lowCut -> high -> low -> mid -> eqPathGain --> pan -> dest
+               \-----------------------------------> dryPathGain -/
+    */
+    // Bypass crossfades between the two gain paths instead of rewiring, which avoids clicks
+    // and leaves the filter settings untouched so they come back when the bypass is turned off.
+    private makeEqChain(sourceNode: AudioNode, destNode: AudioNode): [EqController, (bypass: boolean) => void, AudioNode[]] {
         const lowCut = this.audioContext.createBiquadFilter();
         lowCut.type = 'highpass';
-        lowCut.frequency.value = 75;
+        lowCut.frequency.value = 0; // low cut starts off, matching the UI
 
         const low = this.audioContext.createBiquadFilter();
         low.type = 'lowshelf';
@@ -197,16 +203,28 @@ export class AudioSystem {
         high.frequency.value = 10000;
         high.gain.value = 0;
 
+        const eqPathGain = this.audioContext.createGain();
+        eqPathGain.gain.value = 1;
+        const dryPathGain = this.audioContext.createGain();
+        dryPathGain.gain.value = 0;
+
         const panNode = this.audioContext.createStereoPanner();
 
         sourceNode.connect(lowCut);
         lowCut.connect(high);
         high.connect(low);
         low.connect(mid);
-        mid.connect(panNode);
+        mid.connect(eqPathGain);
+        eqPathGain.connect(panNode);
+
+        sourceNode.connect(dryPathGain);
+        dryPathGain.connect(panNode);
+
         panNode.connect(destNode);
 
         const ctrl: EqController = {
+            // A highpass at 0 Hz is a passthrough: the shared Blink/WebKit/Gecko biquad code special-cases
+            // a zero cutoff to an identity filter, so this is safe.
             setLowCutEnabled: e => lowCut.frequency.value = e ? 75 : 0,
             setLowGain: g => low.gain.value = g,
             setMidGain: g => mid.gain.value = g,
@@ -215,9 +233,17 @@ export class AudioSystem {
             setPan: p => panNode.pan.value = p,
         };
 
-        const nodes = [lowCut, low, mid, high, panNode];
+        // Short crossfade; time constant in seconds (~99% settled after 5 constants).
+        const BYPASS_FADE = 0.01;
+        const setBypass = (bypass: boolean) => {
+            const now = this.audioContext.currentTime;
+            eqPathGain.gain.setTargetAtTime(bypass ? 0 : 1, now, BYPASS_FADE);
+            dryPathGain.gain.setTargetAtTime(bypass ? 1 : 0, now, BYPASS_FADE);
+        };
 
-        return [ctrl, nodes];
+        const nodes = [lowCut, low, mid, high, eqPathGain, dryPathGain, panNode];
+
+        return [ctrl, setBypass, nodes];
     }
 
     resume() {
