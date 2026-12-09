@@ -26,7 +26,12 @@ const { version } = JSON.parse(readFileSync('./package.json', 'utf8'));
 export default defineConfig({
   base: './',
   plugins: [react()],
-  server: {port: 5174},
+  server: {
+    port: 5174,
+    // /api goes to a local backend on :8080 (see backend/README.md);
+    // in the cluster Traefik routes /api/ on the same host to it
+    proxy: { '/api': 'http://localhost:8080' },
+  },
   test: {
     // backend/ is its own package with its own dependencies and test run
     exclude: [...configDefaults.exclude, 'backend/**'],

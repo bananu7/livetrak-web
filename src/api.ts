@@ -1,0 +1,99 @@
+// Client for the livetrak backend (backend/), served on the same origin under
+// /api, so the session cookie goes along with every request (and with the
+// <audio> elements' requests). Response types are shared with the backend.
+
+import type { SessionDetail, SessionSummary, SessionTrack, TrackListPut } from '../backend/src/api/types';
+
+export type Role = 'listener' | 'editor' | 'admin';
+
+export type Me = {
+    id: string,
+    name: string,
+    email: string,
+    username: string | null,
+    role: Role,
+};
+
+const RANK: Record<Role, number> = { listener: 0, editor: 1, admin: 2 };
+
+export function hasRole(user: Me, role: Role): boolean {
+    return RANK[user.role] >= RANK[role];
+}
+
+export class ApiError extends Error {
+    constructor(readonly status: number, message: string) {
+        super(message);
+    }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    if (init.body !== undefined)
+        headers.set('content-type', 'application/json');
+    const res = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+    if (!res.ok) {
+        let message = `${res.status} ${res.statusText}`;
+        try {
+            const body = await res.json();
+            if (typeof body?.error === 'string')
+                message = body.error;
+            else if (typeof body?.message === 'string')
+                message = body.message;
+            if (Array.isArray(body?.details))
+                message += `: ${body.details.join('; ')}`;
+        } catch {
+            // not JSON
+        }
+        throw new ApiError(res.status, message);
+    }
+    if (res.status === 204)
+        return undefined as T;
+    return await res.json() as T;
+}
+
+// The signed-in user, or null when signed out.
+export async function getMe(): Promise<Me | null> {
+    try {
+        return await request<Me>('/api/me');
+    } catch (e) {
+        if (e instanceof ApiError && e.status === 401)
+            return null;
+        throw e;
+    }
+}
+
+export async function signIn(username: string, password: string): Promise<void> {
+    try {
+        await request('/api/auth/sign-in/username', {
+            method: 'POST',
+            body: JSON.stringify({ username, password }),
+        });
+    } catch (e) {
+        if (e instanceof ApiError && e.status === 401)
+            throw new ApiError(401, 'Wrong username or password');
+        if (e instanceof ApiError && e.status === 429)
+            throw new ApiError(429, 'Too many attempts, wait a minute and try again');
+        throw e;
+    }
+}
+
+export async function signOut(): Promise<void> {
+    await request('/api/auth/sign-out', { method: 'POST', body: '{}' });
+}
+
+export function listSessions(): Promise<SessionSummary[]> {
+    return request('/api/sessions');
+}
+
+export function getSession(id: number): Promise<SessionDetail> {
+    return request(`/api/sessions/${id}`);
+}
+
+export function saveTracks(sessionId: number, body: TrackListPut): Promise<SessionTrack[]> {
+    return request(`/api/sessions/${sessionId}/tracks`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+// URL of a file in the session folder (audio, peaks); usable as <audio src>.
+export function fileUrl(sessionId: number, name: string): string {
+    return `/api/sessions/${sessionId}/files/${encodeURIComponent(name)}`;
+}

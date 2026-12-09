@@ -1,11 +1,10 @@
-import { getFile } from '../filebrowser';
+import { fileUrl } from '../api';
 import { Peaks, overviewPeaksFile, parsePeaks } from './peaks';
 
 // Loads the overview peaks of each track that has a peaks file in the folder
 // listing. Tracks without one, or whose file can't be read, are left out.
 export async function loadOverviewPeaks(
-    token: string,
-    folder: string,
+    sessionId: number,
     tracks: string[],
     folderFiles: string[],
 ): Promise<Map<string, Peaks>> {
@@ -15,13 +14,13 @@ export async function loadOverviewPeaks(
         if (!present.has(file))
             return null;
         try {
-            const response = await getFile(token, folder, file);
-            if (!response)
+            const response = await fetch(fileUrl(sessionId, file), { credentials: 'same-origin' });
+            if (!response.ok)
                 return null;
             const peaks = parsePeaks(await response.arrayBuffer());
             return peaks ? [track, peaks] as const : null;
         } catch (e) {
-            console.warn(`Couldn't load ${folder}/${file}`, e);
+            console.warn(`Couldn't load ${file} of session ${sessionId}`, e);
             return null;
         }
     }));

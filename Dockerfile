@@ -10,6 +10,8 @@ COPY ./vite.config.ts ./
 
 COPY ./index.html ./
 COPY ./src/ ./src/
+# API response types shared with the backend (type-only import)
+COPY ./backend/src/api/types.ts ./backend/src/api/types.ts
 COPY ./public/ ./public/
 
 RUN npm ci

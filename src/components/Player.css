@@ -103,3 +103,8 @@
 .loadError code {
     font-family: monospace;
 }
+
+.screen a.back {
+    color: inherit;
+    text-decoration: none;
+}
