@@ -72,13 +72,13 @@ export function Player(props: PlayerProps) {
     // Load overview peaks for the tracks in use; sessions without peak files
     // (or before the worker got to them) just have no lanes.
     useEffect(() => {
-        if (!tracks)
+        if (!session)
             return;
         let cancelled = false;
-        loadOverviewPeaks(props.sessionId, tracks.map(t => t.url), folderFiles)
+        loadOverviewPeaks(props.sessionId, session.tracks.filter(t => !t.hidden), folderFiles)
             .then(loaded => { if (!cancelled) setPeaks(loaded); });
         return () => { cancelled = true; };
-    }, [tracks, folderFiles, props.sessionId]);
+    }, [session, folderFiles, props.sessionId]);
 
     const projectLength = useMemo(() => sessionDuration([
         ...Array.from(peaks.values(), peaksDuration),

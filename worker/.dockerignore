@@ -1,0 +1,4 @@
+*
+!requirements.txt
+!livetrak_worker/
+**/__pycache__

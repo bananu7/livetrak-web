@@ -549,12 +549,15 @@ async function checkMixRefs(db: Kysely<Database>, sessionId: number, data: MixDa
 async function sessionTracks(db: Kysely<Database>, sessionId: number): Promise<SessionTrack[]> {
     const rows = await db.selectFrom('tracks')
         .select(['id', 'file', 'channel', 'channelCount', 'name', 'position'])
+        .select(eb => eb.exists(eb.selectFrom('analysis').select('analysis.id')
+            .whereRef('analysis.trackId', '=', 'tracks.id')
+            .where('analysis.kind', '=', 'peaks-overview')).as('hasPeaks'))
         .where('sessionId', '=', sessionId)
         .orderBy(eb => eb.case().when('position', 'is', null).then(1).else(0).end())
         .orderBy('position')
         .orderBy('file')
         .execute();
-    return rows.map(t => ({ ...t, hidden: t.position === null }));
+    return rows.map(t => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null }));
 }
 
 async function region(db: Kysely<Database>, id: number): Promise<SessionRegion> {

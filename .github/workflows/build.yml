@@ -56,6 +56,27 @@ jobs:
     - name: Build
       run: npm run build
 
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install ffmpeg
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+    - name: Install dependencies
+      run: pip install --index-url https://pypi.org/simple --require-hashes -r requirements-dev.txt
+
+    - name: Run tests
+      run: python -m pytest
+
   docker:
     # Builds the images without pushing, so a broken image build shows up
     # on the PR instead of when a release tag is pushed.
@@ -82,4 +103,10 @@ jobs:
       uses: docker/build-push-action@v6
       with:
         context: ./backend
+        push: false
+
+    - name: Build worker image
+      uses: docker/build-push-action@v6
+      with:
+        context: ./worker
         push: false

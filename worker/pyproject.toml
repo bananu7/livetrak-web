@@ -1,0 +1,23 @@
+[project]
+name = "livetrak-worker"
+version = "0.1.0"
+description = "Analysis worker for livetrak-web: waveform peaks, song segmentation, tempo"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "psycopg[binary]",
+    "numpy",
+    "librosa",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["livetrak_worker"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
