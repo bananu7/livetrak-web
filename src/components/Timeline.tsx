@@ -2,13 +2,24 @@ import { CSSProperties, KeyboardEvent, MouseEventHandler, PointerEvent, PropsWit
 import { ProjectTimeSeconds } from '../zoom/zoom_l12';
 import { formatProjectTime } from '../zoom/formatProjectTime'
 import { clamp, timeFromPointer } from './timelineMath';
+import { WaveformLane } from './WaveformLane';
+import { Peaks } from '../peaks/peaks';
 import './Timeline.css'
+
+export type TimelineLane = {
+    key: string,
+    name: string,
+    peaks: Peaks | null,
+};
 
 export type TimelineProps = {
     markers: ProjectTimeSeconds[],
     readonly projectTime: ProjectTimeSeconds,
     readonly projectLength: ProjectTimeSeconds,
     setProjectTime: (time: ProjectTimeSeconds) => void,
+    // per-track waveform lanes drawn above the scrubber; dragging or clicking
+    // on them seeks just like the scrubber track
+    lanes?: TimelineLane[],
 }
 
 const KEY_STEP_SECONDS = 5;
@@ -86,7 +97,7 @@ export function Timeline(props: TimelineProps) {
                 tabIndex={0}
                 aria-label="Playback position"
                 aria-valuemin={0}
-                aria-valuemax={props.projectLength}
+                aria-valuemax={Math.floor(props.projectLength)}
                 aria-valuenow={Math.floor(shownTime)}
                 aria-valuetext={formatProjectTime(shownTime)}
                 onPointerDown={onPointerDown}
@@ -96,12 +107,22 @@ export function Timeline(props: TimelineProps) {
                 onLostPointerCapture={onPointerCancel}
                 onKeyDown={onKeyDown}
             >
-                {markers}
-                <Scrubber
-                    projectTime={ shownTime }
-                    projectLength={ props.projectLength }
-                    dragging={ dragging }
-                />
+                {props.lanes && props.lanes.length > 0 &&
+                    <div className="lanes">
+                        {props.lanes.map(l =>
+                            <WaveformLane key={l.key} name={l.name} peaks={l.peaks} duration={props.projectLength} />
+                        )}
+                        <div className="playhead" style={{ left: `${shownTime / props.projectLength * 100}%` }} />
+                    </div>
+                }
+                <div className="timelineTrack">
+                    {markers}
+                    <Scrubber
+                        projectTime={ shownTime }
+                        projectLength={ props.projectLength }
+                        dragging={ dragging }
+                    />
+                </div>
             </div>
         </div>
     );

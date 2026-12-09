@@ -1,5 +1,4 @@
 .timelineWrapper {
-    height: 120px;
     padding-left: 30px;
     padding-right: 30px;
 
@@ -10,10 +9,7 @@
 
 .timeline {
     width: 100%;
-    height: 100%;
     position: relative;
-
-    background: linear-gradient(0deg, transparent 49%, #aaa 49%, #aaa 51%, transparent 51%);
 
     cursor: pointer;
     touch-action: none;
@@ -130,4 +126,67 @@
 
 .tooltip h1 {
     font-size: 14px;
+}
+
+/* Markers and scrubber row */
+.timeline .timelineTrack {
+    position: relative;
+    height: 120px;
+    background: linear-gradient(0deg, transparent 49%, #aaa 49%, #aaa 51%, transparent 51%);
+}
+
+/* Per-track waveform lanes, spanning the same width as the scrubber track */
+.timeline .lanes {
+    position: relative;
+    padding-top: 8px;
+}
+
+.timeline .waveformLane {
+    position: relative;
+    height: 40px;
+    border-bottom: 1px solid #2a2a2a;
+}
+
+.timeline .waveformLane canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.timeline .waveformLane .laneName,
+.timeline .waveformLane .laneNote {
+    position: absolute;
+    top: 2px;
+    font-size: 11px;
+    line-height: 1;
+    pointer-events: none;
+    text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+
+.timeline .waveformLane .laneName {
+    left: 2px;
+    color: #ddd;
+}
+
+.timeline .waveformLane .laneNote {
+    left: 50%;
+    top: calc(50% - 6px);
+    transform: translateX(-50%);
+    color: #777;
+}
+
+.timeline .playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background-color: #fff;
+    opacity: 0.8;
+    pointer-events: none;
+    transition: 0.2s left;
+}
+
+.timeline.dragging .playhead {
+    transition: none;
 }
