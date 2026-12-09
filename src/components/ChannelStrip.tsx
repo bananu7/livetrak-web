@@ -4,6 +4,8 @@ import { ChannelController } from '../audio'
 
 export type ChannelStripProps = {
     controller: ChannelController,
+    // stereo channels (9/10, 11/12) label the pan knob BAL, like the L-12
+    stereo?: boolean,
 }
 
 const EQ_DB_RANGE = 15;
@@ -55,12 +57,14 @@ export function ChannelStrip(props: ChannelStripProps) {
         props.controller.setFxSend(f);
     }, [props.controller]);
 
+    const panLabel = props.stereo ? "BAL" : "PAN";
+
     // short-circuit if bypass is enabled
     if (eqBypass) {
         return (<div className="strip">
             <button className={"toggled"} onClick={eqBypassToggle}>EQ OFF</button>
             <RotaryEncoder value={fx} setValue={setFx} zeroAtCenter={false} color="blue">FX</RotaryEncoder>
-            <RotaryEncoder value={pan} setValue={setPan} color="red">PAN</RotaryEncoder>
+            <RotaryEncoder value={pan} setValue={setPan} color="red">{panLabel}</RotaryEncoder>
             <button>LOW CUT</button>
             <RotaryEncoder value={0} color="green">HIGH</RotaryEncoder>
             <RotaryEncoder value={0} color="green">FREQ</RotaryEncoder>
@@ -72,7 +76,7 @@ export function ChannelStrip(props: ChannelStripProps) {
     return (<div className="strip">
         <button onClick={eqBypassToggle}>EQ OFF</button>
         <RotaryEncoder value={fx} setValue={setFx} zeroAtCenter={false} color="blue">FX</RotaryEncoder>
-        <RotaryEncoder value={pan} setValue={setPan} color="red">PAN</RotaryEncoder>
+        <RotaryEncoder value={pan} setValue={setPan} color="red">{panLabel}</RotaryEncoder>
         <button className={lowCut ? "toggled" : ""} onClick={lowCutToggle}>LOW CUT</button>
         <RotaryEncoder value={high} setValue={setHigh} color="green">HIGH</RotaryEncoder>
         {/* TODO freq is a special case */}
