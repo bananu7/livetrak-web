@@ -17,7 +17,7 @@ const EXPECTED: Record<string, string[]> = {
     songs: ['id', 'title', 'notes', 'created_at', 'updated_at'],
     regions: ['id', 'session_id', 'start_seconds', 'end_seconds', 'song_id', 'source', 'confidence', 'confirmed_by', 'confirmed_at', 'created_at', 'updated_at'],
     notes: ['id', 'session_id', 'region_id', 'at_seconds', 'author_id', 'body', 'created_at', 'updated_at'],
-    mixes: ['id', 'session_id', 'name', 'author_id', 'song_id', 'region_id', 'data', 'data_version', 'created_at', 'updated_at'],
+    mixes: ['id', 'session_id', 'name', 'author_id', 'song_id', 'region_id', 'data', 'data_version', 'created_at', 'updated_at', 'at_seconds'],
     analysis: ['id', 'session_id', 'track_id', 'region_id', 'kind', 'version', 'data', 'blob', 'created_at'],
     embeddings: ['id', 'region_id', 'model', 'window_start_seconds', 'window_end_seconds', 'embedding', 'created_at'],
     jobs: ['id', 'type', 'payload', 'status', 'priority', 'attempts', 'max_attempts', 'run_after', 'dedupe_key', 'locked_by', 'locked_at', 'last_error', 'created_at', 'updated_at', 'finished_at'],
@@ -41,9 +41,10 @@ describe('migrations', () => {
     it('apply from scratch, are idempotent, and revert cleanly', async () => {
         const db = await createUnmigratedTestDb();
         try {
-            const all = ['applied 0001_initial', 'applied 0002_uploads'];
+            const all = ['applied 0001_initial', 'applied 0002_uploads', 'applied 0003_mix_snapshots'];
             expect(await migrateToLatest(db)).toEqual(all);
             expect(await migrateToLatest(db)).toEqual([]);
+            expect(await migrateDown(db)).toEqual(['reverted 0003_mix_snapshots']);
             expect(await migrateDown(db)).toEqual(['reverted 0002_uploads']);
             expect(await migrateDown(db)).toEqual(['reverted 0001_initial']);
             expect(await columns(db)).toEqual({});

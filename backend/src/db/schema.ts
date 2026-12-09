@@ -135,12 +135,15 @@ export interface NotesTable {
 
 export interface MixesTable {
     id: Generated<number>;
-    sessionId: number;
+    // null for templates (channels keyed by track name, reusable in any session)
+    sessionId: number | null;
     name: string;
     authorId: string | null;
     songId: number | null;
     regionId: number | null;
-    // shape depends on dataVersion; validated by the API layer
+    // pinned in the session timeline: applies from here until the next snapshot
+    atSeconds: number | null;
+    // shape depends on dataVersion (src/mix/format.ts); validated by the API layer
     data: ColumnType<unknown, string, string>;
     dataVersion: Generated<number>;
     createdAt: CreatedAt;

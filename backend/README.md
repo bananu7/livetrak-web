@@ -19,7 +19,8 @@ lockfile).
 | `src/auth.ts` | Better Auth: email + password, public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
 | `src/app.ts` | HTTP app: `/healthz`, `/api/auth/*`, and the route modules. |
-| `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming). |
+| `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `edit.ts` (edit API); `input.ts` checks request bodies. |
+| `src/mix/format.ts` | The stored mix format (v1) and its validator; see [Mixes](#mixes). |
 | `src/api/types.ts` | Response types, no runtime imports: the player imports them. |
 | `src/files.ts` | Serving session files: name whitelist, path containment, Range and conditional requests. |
 | `src/users.ts`, `src/cli/users.ts` | `npm run users`: create / list / change accounts. |
@@ -42,6 +43,45 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET | `/api/sessions` | listener | `SessionSummary[]`, newest first (undated last): folder, title, track/region/note counts, song titles |
 | GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
+
+### Editing
+
+Writes take a JSON body and answer 400 `{ "error": "invalid request", "details": [ … ] }`
+listing every problem (unknown fields included), 404 for unknown ids. A user is
+an editor or admin unless noted; everyone sees everything, editors change
+anything shared, notes belong to their author.
+
+| Method | Path | Body | |
+|---|---|---|---|
+| PATCH | `/api/sessions/:id` | `{ title }` (null clears) | `{ id, title }` |
+| PUT | `/api/sessions/:id/tracks` | `{ tracks: [{ id, name, hidden? }] }` | Every track of the session exactly once, in mixer order; visible ones get positions 0…n-1. Returns `SessionTrack[]` |
+| GET | `/api/songs` | – (listener) | `Song[]` with `regionCount`, by title |
+| POST | `/api/songs` | `{ title, notes? }` | 201 `Song`; 409 if the title exists |
+| PATCH, DELETE | `/api/songs/:id` | `{ title?, notes? }` | Deleting keeps the regions, unlabelled |
+| POST | `/api/sessions/:id/regions` | `{ startSeconds, endSeconds, songId? }` | 201 `SessionRegion`, `source: manual`, confirmed by the caller |
+| PATCH | `/api/regions/:id` | `{ startSeconds?, endSeconds?, songId?, confirm? }` | Any edit confirms it (it's no longer the worker's guess); `confirm: false` withdraws |
+| DELETE | `/api/regions/:id` | | 204 |
+| POST | `/api/sessions/:id/notes` | `{ body, atSeconds?, regionId? }` | 201 `SessionNote`; the region must be in the session |
+| PATCH, DELETE | `/api/notes/:id` | `{ body?, atSeconds?, regionId? }` | Author or admin only (403) |
+| POST | `/api/sessions/:id/mixes` | `{ name, data, atSeconds?, songId?, regionId? }` | 201 `SessionMix`; 409 if another snapshot is pinned at `atSeconds` |
+| PATCH, DELETE | `/api/mixes/:id` | same fields, all optional | Templates take only `name` and `data` |
+| GET | `/api/mix-templates` | – (listener) | `MixTemplate[]` by name |
+| POST | `/api/mixes/:id/template` | `{ name }` | 201 `MixTemplate` + `unmatched` |
+| POST | `/api/sessions/:id/mixes/from-template` | `{ templateId, name?, atSeconds? }` | 201 `SessionMix` + `unmatched` |
+
+### Mixes
+
+`data` is a snapshot of the whole mixer (`src/mix/format.ts`, `dataVersion` 1):
+`channels` (volume dB, mute, solo, pan −1…1, FX send 0…1, EQ), `master` and
+`fxReturn` (volume dB, mute). Values are physical, not knob positions. There's
+no automation: a session's timeline is a set of snapshots pinned with
+`atSeconds` (at most one per time); unpinned mixes are just saved mixes.
+
+A session mix keys channels by track file (`TRACK09_10.m4a`) and every key must
+be a track of that session. A template (`sessionId` null) keys them by track
+name (`Keys`), so it carries over to other sessions: saving a mix as a template
+maps file → name, applying one maps name → file (visible tracks first).
+Channels with no counterpart are dropped and listed in `unmatched`.
 
 ### Files
 
