@@ -88,3 +88,18 @@
     border: 3px solid #276122;
     box-sizing: border-box;
 }
+
+.transport .editTracks {
+    font-size: 14px;
+    color: #ddd;
+    background-color: #1a1a1a;
+    border: 1px solid #555;
+}
+
+.loadError {
+    color: #f0c040;
+}
+
+.loadError code {
+    font-family: monospace;
+}

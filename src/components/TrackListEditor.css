@@ -1,0 +1,139 @@
+.trackListEditor {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 20px 24px;
+    box-sizing: border-box;
+    text-align: left;
+
+    color: #ddd;
+    background: linear-gradient(0deg, #3c3c3c 0%, #444 100%);
+    border: 1px solid #aaa;
+    border-radius: 3px;
+    box-shadow: 0px 0px 20px 10px rgba(0,0,0,0.3);
+}
+
+.trackListEditor h2 {
+    margin-top: 0;
+}
+
+.trackListEditor code {
+    font-family: monospace;
+}
+
+.trackListEditor .note {
+    color: #bbb;
+}
+
+.trackListEditor .warning {
+    color: #f0c040;
+}
+
+.trackListEditor table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.trackListEditor th {
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    color: #999;
+    padding: 4px 8px;
+}
+
+.trackListEditor td {
+    padding: 4px 8px;
+    border-top: 1px solid #555;
+}
+
+.trackListEditor tr.excluded td {
+    opacity: 0.5;
+}
+
+.trackListEditor input[type="text"] {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 6px;
+    font-size: 16px;
+    color: #eee;
+    background-color: #111;
+    border: 1px solid #777;
+    border-radius: 3px;
+}
+
+.trackListEditor input[type="text"]:focus {
+    outline: none;
+    border-color: #4ec144;
+}
+
+.trackListEditor input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: #4ec144;
+}
+
+.trackListEditor .badge {
+    margin-left: 6px;
+    padding: 0 4px;
+    font-size: 11px;
+    color: #111;
+    background-color: #4ec144;
+    border-radius: 3px;
+}
+
+.trackListEditor .order {
+    white-space: nowrap;
+}
+
+.trackListEditor button {
+    font-size: 14px;
+    color: #ddd;
+    background-color: #1a1a1a;
+}
+
+.trackListEditor .order button {
+    padding: 2px 6px;
+    font-size: 12px;
+}
+
+.trackListEditor button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.trackListEditor button.primary {
+    color: #111;
+    background-color: #4ec144;
+    font-weight: 600;
+}
+
+.trackListEditor .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.trackListEditor .share {
+    margin-top: 24px;
+    padding-top: 8px;
+    border-top: 1px solid #666;
+    color: #bbb;
+    font-size: 14px;
+}
+
+.trackListEditor .share .actions {
+    justify-content: flex-start;
+    margin-top: 8px;
+}
+
+.trackListEditor pre {
+    max-height: 200px;
+    overflow: auto;
+    padding: 8px;
+    font-size: 12px;
+    color: #ccc;
+    background-color: #111;
+    border: 1px solid #555;
+    border-radius: 3px;
+}

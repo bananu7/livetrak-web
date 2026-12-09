@@ -61,6 +61,23 @@ export async function getDirectoryContents(token: string): Promise<File[]> {
     }
 }
 
+// Link to a folder in the filebrowser web UI, e.g. for uploading files by hand.
+export function folderWebUrl(folder: string): string {
+    return `${FILEBROWSER_URL_ROOT}files/${folder}/`;
+}
+
+// Lists the contents of a folder (one level). Returns null if the folder doesn't exist.
+export async function getFolderContents(token: string, folder: string): Promise<File[] | null> {
+    const url = `${FILEBROWSER_URL_ROOT}api/resources/${folder}/?auth=${token}`;
+    const response = await fetch(url, { method: 'GET' });
+    if (response.status === 404)
+        return null;
+    if (!response.ok)
+        throw new Error(`Listing ${folder} failed: ${response.status}`);
+    const json = await response.json();
+    return json.items ?? [];
+}
+
 export async function getFile(token: string, path: string, name: string): Promise<any|null> {
     try {
         const url = `${FILEBROWSER_URL_ROOT}api/raw/${path}/${name}?auth=${token}`;
