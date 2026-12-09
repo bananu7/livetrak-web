@@ -1,0 +1,157 @@
+// Read API for the player: the session list, one session with everything about
+// it, and the files in its folder (audio streamed with range support).
+
+import { sql } from 'kysely';
+import type {
+    ApiError, SessionDetail, SessionMarker, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
+} from '../api/types.js';
+import { listServableFiles, resolveFileInFolder, resolveSessionFolder, serveFile } from '../files.js';
+import { requireRole, type RouteModule } from '../http.js';
+
+const MAX_ID = 2 ** 31 - 1; // Postgres integer
+
+// The :id parameter as a positive integer, or null if it isn't one.
+function parseId(value: string): number | null {
+    if (!/^\d{1,10}$/.test(value))
+        return null;
+    const id = Number(value);
+    return id >= 1 && id <= MAX_ID ? id : null;
+}
+
+function iso(d: Date | string): string;
+function iso(d: Date | string | null): string | null;
+function iso(d: Date | string | null): string | null {
+    if (d === null)
+        return null;
+    return (d instanceof Date ? d : new Date(d)).toISOString();
+}
+
+const badId = (): ApiError => ({ error: 'invalid session id' });
+const notFound = (): ApiError => ({ error: 'not found' });
+
+export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
+    app.get('/api/sessions', requireRole('listener'), async c => {
+        const rows = await db.selectFrom('sessions as s')
+            .select(['s.id', 's.folder', 's.recordedAt', 's.title'])
+            .select(eb => [
+                eb.selectFrom('tracks').whereRef('tracks.sessionId', '=', 's.id')
+                    .select(eb.fn.countAll<string>().as('n')).as('trackCount'),
+                eb.selectFrom('regions').whereRef('regions.sessionId', '=', 's.id')
+                    .select(eb.fn.countAll<string>().as('n')).as('regionCount'),
+                eb.selectFrom('notes').whereRef('notes.sessionId', '=', 's.id')
+                    .select(eb.fn.countAll<string>().as('n')).as('noteCount'),
+                // a subquery rather than a join, so the counts above aren't multiplied
+                sql<string[] | null>`(
+                    select array_agg(distinct songs.title order by songs.title)
+                    from regions join songs on songs.id = regions.song_id
+                    where regions.session_id = s.id
+                )`.as('songTitles'),
+            ])
+            .orderBy(sql`s.recorded_at desc nulls last`)
+            .orderBy('s.folder', 'desc')
+            .execute();
+
+        const body: SessionSummary[] = rows.map(r => ({
+            id: r.id,
+            folder: r.folder,
+            recordedAt: iso(r.recordedAt),
+            title: r.title,
+            trackCount: Number(r.trackCount ?? 0),
+            regionCount: Number(r.regionCount ?? 0),
+            noteCount: Number(r.noteCount ?? 0),
+            songTitles: r.songTitles ?? [],
+        }));
+        return c.json(body);
+    });
+
+    app.get('/api/sessions/:id', requireRole('listener'), async c => {
+        const id = parseId(c.req.param('id'));
+        if (id === null)
+            return c.json(badId(), 400);
+        const session = await db.selectFrom('sessions')
+            .select(['id', 'folder', 'recordedAt', 'title'])
+            .where('id', '=', id)
+            .executeTakeFirst();
+        if (!session)
+            return c.json(notFound(), 404);
+
+        const [tracks, markers, regions, notes, mixes, folderPath] = await Promise.all([
+            db.selectFrom('tracks')
+                .select(['id', 'file', 'channel', 'channelCount', 'name', 'position'])
+                .where('sessionId', '=', id)
+                .orderBy(sql`position asc nulls last`)
+                .orderBy('file')
+                .execute(),
+            db.selectFrom('markers')
+                .select(['id', 'markerIndex', 'positionSeconds', 'label'])
+                .where('sessionId', '=', id)
+                .orderBy('markerIndex')
+                .execute(),
+            db.selectFrom('regions')
+                .leftJoin('songs', 'songs.id', 'regions.songId')
+                .select([
+                    'regions.id', 'regions.startSeconds', 'regions.endSeconds', 'regions.songId',
+                    'songs.title as songTitle', 'regions.source', 'regions.confidence',
+                    'regions.confirmedBy', 'regions.confirmedAt',
+                ])
+                .where('regions.sessionId', '=', id)
+                .orderBy('regions.startSeconds')
+                .orderBy('regions.id')
+                .execute(),
+            db.selectFrom('notes')
+                .leftJoin('users', 'users.id', 'notes.authorId')
+                .select([
+                    'notes.id', 'notes.regionId', 'notes.atSeconds', 'notes.authorId',
+                    'users.name as authorName', 'notes.body', 'notes.createdAt', 'notes.updatedAt',
+                ])
+                .where('notes.sessionId', '=', id)
+                .orderBy('notes.createdAt')
+                .orderBy('notes.id')
+                .execute(),
+            db.selectFrom('mixes')
+                .leftJoin('users', 'users.id', 'mixes.authorId')
+                .select([
+                    'mixes.id', 'mixes.name', 'mixes.authorId', 'users.name as authorName',
+                    'mixes.songId', 'mixes.regionId', 'mixes.dataVersion', 'mixes.data',
+                    'mixes.createdAt', 'mixes.updatedAt',
+                ])
+                .where('mixes.sessionId', '=', id)
+                .orderBy('mixes.createdAt', 'desc')
+                .orderBy('mixes.id', 'desc')
+                .execute(),
+            resolveSessionFolder(sessionRoot, session.folder),
+        ]);
+
+        const body: SessionDetail = {
+            id: session.id,
+            folder: session.folder,
+            recordedAt: iso(session.recordedAt),
+            title: session.title,
+            tracks: tracks.map((t): SessionTrack => ({ ...t, hidden: t.position === null })),
+            markers: markers satisfies SessionMarker[],
+            regions: regions.map((r): SessionRegion => ({ ...r, confirmedAt: iso(r.confirmedAt) })),
+            notes: notes.map((n): SessionNote => ({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt) })),
+            mixes: mixes.map((m): SessionMix => ({ ...m, createdAt: iso(m.createdAt), updatedAt: iso(m.updatedAt) })),
+            files: folderPath ? await listServableFiles(folderPath) : [],
+        };
+        return c.json(body);
+    });
+
+    // GET and HEAD (Hono routes HEAD to GET handlers; serveFile skips the body).
+    app.get('/api/sessions/:id/files/:name', requireRole('listener'), async c => {
+        const id = parseId(c.req.param('id'));
+        if (id === null)
+            return c.json(badId(), 400);
+        // Hono has already percent-decoded the name; the whitelist admits no
+        // separators or dots beyond the extension, so nothing else gets through.
+        const name = c.req.param('name');
+        const session = await db.selectFrom('sessions').select('folder').where('id', '=', id).executeTakeFirst();
+        if (!session)
+            return c.json(notFound(), 404);
+        const folderPath = await resolveSessionFolder(sessionRoot, session.folder);
+        const path = folderPath && await resolveFileInFolder(folderPath, name);
+        if (!path)
+            return c.json(notFound(), 404);
+        return serveFile(c.req.raw, path, name);
+    });
+};
