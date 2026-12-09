@@ -190,3 +190,65 @@
 .timeline.dragging .playhead {
     transition: none;
 }
+
+/* Song regions, above the waveform lanes */
+.timeline .regionLane {
+    position: relative;
+    height: 34px;
+    margin-top: 8px;
+}
+
+.timeline .region {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 3px;
+    padding: 2px 4px;
+    box-sizing: border-box;
+    overflow: hidden;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: left;
+    line-height: 1.15;
+
+    background-color: #1f3d1c;
+    border: 1px solid #4ec144;
+    border-radius: 3px;
+    color: #ddd;
+    cursor: pointer;
+}
+
+.timeline .region:hover {
+    background-color: #2b5426;
+}
+
+.timeline .region.unlabelled {
+    background-color: #2a2a2a;
+    color: #aaa;
+}
+
+.timeline .region.unreviewed {
+    border-style: dashed;
+    border-color: #999;
+}
+
+.timeline .region.selected {
+    border: 2px solid #fff;
+    box-shadow: 0 0 6px rgba(255,255,255,0.5);
+}
+
+.timeline .region .regionName,
+.timeline .region .regionBpm {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+
+.timeline .region .regionBpm {
+    color: #9c9;
+    font-family: monospace;
+}

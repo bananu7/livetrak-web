@@ -100,7 +100,7 @@ describe('edit API', () => {
     it('creates, edits and confirms regions', async () => {
         const song = await json<Song>(await send('POST', '/api/songs', { title: 'Gamma' }), 201);
         const r = await json<SessionRegion>(await send('POST', `/api/sessions/${sessionId}/regions`, { startSeconds: 60, endSeconds: 120, songId: song.id }), 201);
-        expect(r).toMatchObject({ startSeconds: 60, endSeconds: 120, songTitle: 'Gamma', source: 'manual' });
+        expect(r).toMatchObject({ startSeconds: 60, endSeconds: 120, songTitle: 'Gamma', source: 'manual', bpm: null });
         expect(r.confirmedBy).not.toBeNull();
 
         expect((await send('POST', `/api/sessions/${sessionId}/regions`, { startSeconds: 60, endSeconds: 60 })).status).toBe(400);

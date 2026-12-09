@@ -6,18 +6,20 @@ import { Transport } from './Transport.tsx'
 import { Timeline } from './Timeline.tsx'
 
 import { AudioSystem } from '../audio'
-import { Me, fileUrl, getSession, hasRole } from '../api'
+import { Me, fileUrl, getSession, hasRole, listSongs } from '../api'
 import { floatToTimestring } from '../util'
 import { formatProjectTime } from '../zoom/formatProjectTime'
 
 import './Player.css'
 
-import type { SessionDetail, SessionTrack } from '../../backend/src/api/types'
+import type { SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
 import type { ProjectTimeSeconds } from '../zoom/zoom_l12.ts'
 import { TrackListEditor } from './TrackListEditor.tsx'
 import { TrackMeta, isStereoTrackFile } from '../tracks/trackList'
 import { Peaks, peaksDuration, sessionDuration } from '../peaks/peaks'
 import { loadOverviewPeaks } from '../peaks/loadPeaks'
+import { RegionPanel } from './RegionPanel.tsx'
+import { formatBpm, regionAt, regionLabel, upsertRegion } from '../regions/regions'
 
 // Used until any track's length is known.
 const FALLBACK_PROJECT_LENGTH = 2 * 60 * 60;
@@ -43,7 +45,17 @@ export function Player(props: PlayerProps) {
     // track lengths from the <audio> elements' metadata, by track file
     const [audioDurations, setAudioDurations] = useState<Record<string, number>>({});
 
+    const [selectedRegionId, setSelectedRegionId] = useState<number | null>(null);
+    // song titles for labelling regions; editors only
+    const [songs, setSongs] = useState<Song[]>([]);
+
     const canEdit = hasRole(props.me, 'editor');
+
+    useEffect(() => {
+        if (!canEdit)
+            return;
+        listSongs().then(setSongs, e => console.error('Failed to load songs', e));
+    }, [canEdit]);
 
     const setup = useCallback(async () => {
         setLoadError(null);
@@ -67,6 +79,7 @@ export function Player(props: PlayerProps) {
 
     const tracks = useMemo(() => session ? mixerTracks(session.tracks) : null, [session]);
     const markers = useMemo(() => session ? session.markers.map(m => m.positionSeconds) : [], [session]);
+    const regions = useMemo(() => session?.regions ?? [], [session]);
     const folderFiles = useMemo(() => session ? session.files.map(f => f.name) : [], [session]);
 
     // Load overview peaks for the tracks in use; sessions without peak files
@@ -88,6 +101,10 @@ export function Player(props: PlayerProps) {
     const lanes = useMemo(() => tracks && peaks.size > 0
         ? tracks.map(t => ({ key: t.url, name: t.name, peaks: peaks.get(t.url) ?? null }))
         : undefined, [tracks, peaks]);
+
+    const setRegions = useCallback((update: (regions: SessionRegion[]) => SessionRegion[]) => {
+        setSession(s => s && { ...s, regions: update(s.regions) });
+    }, []);
 
     const onTrackDuration = useCallback((track: string, seconds: number) => {
         if (!Number.isFinite(seconds) || seconds <= 0)
@@ -151,6 +168,20 @@ export function Player(props: PlayerProps) {
         setDisplayedProjectTime(t);
     };
 
+    const selectRegion = (r: SessionRegion) => {
+        setSelectedRegionId(r.id);
+        setProjectTime(r.startSeconds);
+    };
+
+    const playing = regionAt(regions, displayedProjectTime);
+    const selectedRegion = regions.find(r => r.id === selectedRegionId) ?? null;
+
+    // songs and Zoom markers, in time order
+    const sideList = [
+        ...regions.map(r => ({ key: `r${r.id}`, time: r.startSeconds, region: r })),
+        ...markers.map((m, i) => ({ key: `m${i}`, time: m, region: null })),
+    ].sort((a, b) => a.time - b.time);
+
     return (
         <div className="player">
             <div style={{display:'flex', height: "780px"}}>
@@ -170,13 +201,30 @@ export function Player(props: PlayerProps) {
                     <Transport audioSystem={props.audioSystem} />
                     {canEdit && <button className="editTracks" onClick={() => setEditing(true)}>Edit tracks</button>}
                     <div className="markerList" style={{flexGrow: 1}}>
-                        {/* The ul's background draws the line linking the marker dots,
+                        {/* The ul's background draws the line linking the dots,
                             so skip it entirely when there's nothing to link. */}
-                        {markers.length > 0 &&
+                        {sideList.length > 0 &&
                             <ul>
-                                {markers.map(m =>
-                                    <li key={m} onClick={() => setProjectTime(m)}>
-                                        <div className="dot"/>{formatProjectTime(m)}
+                                {sideList.map(item => item.region
+                                    ? <li key={item.key}
+                                        className={[
+                                            'regionItem',
+                                            item.region.id === playing?.id ? 'playing' : '',
+                                            item.region.id === selectedRegionId ? 'selected' : '',
+                                        ].join(' ')}
+                                        onClick={() => selectRegion(item.region!)}
+                                        title={regionLabel(item.region)}
+                                    >
+                                        <div className="dot song"/>
+                                        <div className="itemText">
+                                            <span className="itemTime">{formatProjectTime(item.time)}</span>
+                                            <span className="itemName">{regionLabel(item.region)}</span>
+                                            {formatBpm(item.region.bpm) && <span className="itemBpm">{formatBpm(item.region.bpm)}</span>}
+                                        </div>
+                                    </li>
+                                    : <li key={item.key} onClick={() => setProjectTime(item.time)} title="Zoom marker">
+                                        <div className="dot"/>
+                                        <div className="itemText"><span className="itemTime">{formatProjectTime(item.time)}</span></div>
                                     </li>
                                 )}
                             </ul>
@@ -191,6 +239,24 @@ export function Player(props: PlayerProps) {
                 projectLength={projectLength}
                 setProjectTime={setProjectTime}
                 lanes={lanes}
+                regions={regions}
+                selectedRegionId={selectedRegionId}
+                onSelectRegion={selectRegion}
+            />
+
+            <RegionPanel
+                sessionId={session.id}
+                regions={regions}
+                selected={selectedRegion}
+                canEdit={canEdit}
+                songs={songs}
+                projectTime={displayedProjectTime}
+                projectLength={projectLength}
+                onSelect={setSelectedRegionId}
+                onSeek={setProjectTime}
+                onRegionSaved={r => setRegions(rs => upsertRegion(rs, r))}
+                onRegionDeleted={id => { setRegions(rs => rs.filter(r => r.id !== id)); setSelectedRegionId(null); }}
+                onSongCreated={song => setSongs(ss => [...ss, song].sort((a, b) => a.title.localeCompare(b.title)))}
             />
         </div>
     );
