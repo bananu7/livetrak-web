@@ -7,26 +7,27 @@
 
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import type { Auth } from './auth.js';
+import { type Auth, USERNAME_EMAIL_DOMAIN, USERNAME_LENGTH } from './auth.js';
 import { ROLES, type Role } from './db/schema.js';
 
 export const USAGE = `usage: npm run users -- <command>
 
-  create --email <email> --name <name> --role <admin|editor|listener> [--generate-password]
-                                  password from stdin unless --generate-password
+  create --username <username> --name <name> --role <admin|editor|listener> [--generate-password]
+                                     password from stdin unless --generate-password;
+                                     username: 2-30 letters, digits or _, stored lowercase
   list
-  set-role --email <email> --role <admin|editor|listener>
-  set-password --email <email>    password from stdin; signs the user out everywhere
-  disable --email <email>         blocks sign-in and signs the user out everywhere
-  enable --email <email>`;
+  set-role --username <username> --role <admin|editor|listener>
+  set-password --username <username> password from stdin; signs the user out everywhere
+  disable --username <username>      blocks sign-in and signs the user out everywhere
+  enable --username <username>`;
 
 export type Command =
-    | { name: 'create', email: string, userName: string, role: Role, generatePassword: boolean }
+    | { name: 'create', username: string, displayName: string, role: Role, generatePassword: boolean }
     | { name: 'list' }
-    | { name: 'set-role', email: string, role: Role }
-    | { name: 'set-password', email: string }
-    | { name: 'disable', email: string }
-    | { name: 'enable', email: string };
+    | { name: 'set-role', username: string, role: Role }
+    | { name: 'set-password', username: string }
+    | { name: 'disable', username: string }
+    | { name: 'enable', username: string };
 
 export class UsageError extends Error {}
 
@@ -38,7 +39,7 @@ export function parseCommand(argv: string[]): Command {
             args: argv,
             allowPositionals: true,
             options: {
-                email: { type: 'string' },
+                username: { type: 'string' },
                 name: { type: 'string' },
                 role: { type: 'string' },
                 'generate-password': { type: 'boolean', default: false },
@@ -51,10 +52,17 @@ export function parseCommand(argv: string[]): Command {
     if (positionals.length !== 1)
         throw new UsageError('expected exactly one command');
 
-    const need = (key: 'email' | 'name' | 'role'): string => {
+    const need = (key: 'username' | 'name' | 'role'): string => {
         const value = values[key];
         if (!value)
             throw new UsageError(`--${key} is required`);
+        return value;
+    };
+    const user = (): string => {
+        const value = need('username').toLowerCase();
+        const { min, max } = USERNAME_LENGTH;
+        if (value.length < min || value.length > max || !/^[a-z0-9_]+$/.test(value))
+            throw new UsageError(`--username must be ${min}-${max} letters, digits or _`);
         return value;
     };
     const role = (): Role => {
@@ -68,17 +76,17 @@ export function parseCommand(argv: string[]): Command {
     switch (name) {
         case 'create':
             return {
-                name, email: need('email'), userName: need('name'), role: role(),
+                name, username: user(), displayName: need('name'), role: role(),
                 generatePassword: values['generate-password'] ?? false,
             };
         case 'list':
             return { name };
         case 'set-role':
-            return { name, email: need('email'), role: role() };
+            return { name, username: user(), role: role() };
         case 'set-password':
         case 'disable':
         case 'enable':
-            return { name, email: need('email') };
+            return { name, username: user() };
         default:
             throw new UsageError(`unknown command: ${name}`);
     }
@@ -107,11 +115,14 @@ export async function runCommand(auth: Auth, cmd: Command, io: CommandIO): Promi
             throw new Error(`password must be at most ${maxPasswordLength} characters`);
     };
 
-    const findUser = async (email: string) => {
-        const found = await adapter.findUserByEmail(email.toLowerCase());
+    const findUser = async (username: string) => {
+        const found = await ctx.adapter.findOne<{ id: string, username: string }>({
+            model: 'user',
+            where: [{ field: 'username', value: username }],
+        });
         if (!found)
-            throw new Error(`no user with email ${email}`);
-        return found.user;
+            throw new Error(`no user ${username}`);
+        return found;
     };
 
     switch (cmd.name) {
@@ -119,30 +130,35 @@ export async function runCommand(auth: Auth, cmd: Command, io: CommandIO): Promi
             const password = cmd.generatePassword ? generatePassword() : await io.readPassword();
             checkPassword(password);
             // No headers: Better Auth treats a header-less server call as trusted.
-            const { user } = await auth.api.createUser({
-                body: { email: cmd.email, name: cmd.userName, password, role: cmd.role },
+            if (await ctx.adapter.findOne({ model: 'user', where: [{ field: 'username', value: cmd.username }] }))
+                throw new Error(`user ${cmd.username} exists`);
+            await auth.api.createUser({
+                body: {
+                    email: `${cmd.username}@${USERNAME_EMAIL_DOMAIN}`, name: cmd.displayName, password, role: cmd.role,
+                    data: { username: cmd.username },
+                },
             });
-            io.print(`created ${user.email} (${cmd.role})`);
+            io.print(`created ${cmd.username} (${cmd.role})`);
             if (cmd.generatePassword)
                 io.print(`password: ${password}`);
             return;
         }
         case 'list': {
-            const users = await adapter.listUsers(undefined, undefined, { field: 'email', direction: 'asc' });
+            const users = await adapter.listUsers(undefined, undefined, { field: 'username', direction: 'asc' });
             for (const u of users) {
-                const { role, banned } = u as typeof u & { role: string, banned: boolean | null };
-                io.print([u.email, u.name, role, banned ? 'disabled' : 'active', u.id].join('\t'));
+                const { username, role, banned } = u as typeof u & { username: string | null, role: string, banned: boolean | null };
+                io.print([username ?? u.email, u.name, role, banned ? 'disabled' : 'active', u.id].join('\t'));
             }
             return;
         }
         case 'set-role': {
-            const user = await findUser(cmd.email);
+            const user = await findUser(cmd.username);
             await adapter.updateUser(user.id, { role: cmd.role });
-            io.print(`${user.email} is now ${cmd.role}`);
+            io.print(`${user.username} is now ${cmd.role}`);
             return;
         }
         case 'set-password': {
-            const user = await findUser(cmd.email);
+            const user = await findUser(cmd.username);
             const password = await io.readPassword();
             checkPassword(password);
             const hash = await ctx.password.hash(password);
@@ -152,21 +168,21 @@ export async function runCommand(auth: Auth, cmd: Command, io: CommandIO): Promi
                 await adapter.linkAccount({ providerId: 'credential', accountId: user.id, userId: user.id, password: hash });
             // a reset usually means the old password leaked
             await adapter.deleteUserSessions(user.id);
-            io.print(`password set for ${user.email}; existing sessions revoked`);
+            io.print(`password set for ${user.username}; existing sessions revoked`);
             return;
         }
         case 'disable': {
-            const user = await findUser(cmd.email);
+            const user = await findUser(cmd.username);
             // the admin plugin refuses new sessions for banned users
             await adapter.updateUser(user.id, { banned: true, banReason: 'disabled by admin', banExpires: null });
             await adapter.deleteUserSessions(user.id);
-            io.print(`disabled ${user.email}; existing sessions revoked`);
+            io.print(`disabled ${user.username}; existing sessions revoked`);
             return;
         }
         case 'enable': {
-            const user = await findUser(cmd.email);
+            const user = await findUser(cmd.username);
             await adapter.updateUser(user.id, { banned: false, banReason: null, banExpires: null });
-            io.print(`enabled ${user.email}`);
+            io.print(`enabled ${user.username}`);
             return;
         }
     }

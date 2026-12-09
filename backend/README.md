@@ -16,7 +16,7 @@ lockfile).
 | `src/db/migrations/` | Schema, as SQL. Shared with the Python analysis worker: change it only through a new migration. |
 | `src/db/schema.ts` | Kysely types for the tables (camelCase; the DB is snake_case via `CamelCasePlugin`). |
 | `src/db/jobs.ts` | Job queue protocol: enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete, fail, requeue stale. |
-| `src/auth.ts` | Better Auth: email + password, public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
+| `src/auth.ts` | Better Auth: username + password (username plugin), public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
 | `src/app.ts` | HTTP app: `/healthz`, `/api/auth/*`, and the route modules. |
 | `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `edit.ts` (edit API); `input.ts` checks request bodies. |
@@ -150,18 +150,25 @@ backend pod (it already has the environment); locally it is `npm run users -- �
 `B` below is the backend deployment, e.g. `deploy/livetrak-backend`.
 
 ```sh
-kubectl exec -it $B -- node dist/cli/users.js create --email ania@example.com --name Ania --role editor
+kubectl exec -it $B -- node dist/cli/users.js create --username ania --name Ania --role editor
 # ^ prompts for the password twice, without echo. Or pipe it in:
-printf '%s' "$PW" | kubectl exec -i $B -- node dist/cli/users.js create --email … --name … --role listener
+printf '%s' "$PW" | kubectl exec -i $B -- node dist/cli/users.js create --username … --name … --role listener
 # or have one generated and printed once:
-kubectl exec $B -- node dist/cli/users.js create --email … --name … --role listener --generate-password
+kubectl exec $B -- node dist/cli/users.js create --username … --name … --role listener --generate-password
 
-kubectl exec $B -- node dist/cli/users.js list            # email, name, role, active/disabled, id
-kubectl exec $B -- node dist/cli/users.js set-role --email ania@example.com --role admin
-kubectl exec -it $B -- node dist/cli/users.js set-password --email ania@example.com   # also signs her out everywhere
-kubectl exec $B -- node dist/cli/users.js disable --email ania@example.com   # blocks sign-in, signs her out everywhere
-kubectl exec $B -- node dist/cli/users.js enable --email ania@example.com
+kubectl exec $B -- node dist/cli/users.js list            # username, name, role, active/disabled, id
+kubectl exec $B -- node dist/cli/users.js set-role --username ania --role admin
+kubectl exec -it $B -- node dist/cli/users.js set-password --username ania   # also signs her out everywhere
+kubectl exec $B -- node dist/cli/users.js disable --username ania   # blocks sign-in, signs her out everywhere
+kubectl exec $B -- node dist/cli/users.js enable --username ania
 ```
+
+People sign in with username + password (`POST /api/auth/sign-in/username`
+`{ username, password }`). Usernames are 2–30 letters, digits or `_`, case-insensitive
+(stored lowercase) and can't be changed; `--name` is the display name. Better
+Auth still needs an email per user: the script stores a placeholder,
+`<username>@users.livetrak.invalid` (a reserved domain, so nothing is ever
+mailed). Signing in with that email also works, under the same rate limit.
 
 Roles: `listener` plays and reads; `editor` also uploads and edits; `admin` also
 manages users. Passwords are at least 12 characters.

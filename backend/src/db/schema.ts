@@ -20,6 +20,8 @@ export interface UsersTable {
     id: string;
     name: string;
     email: string;
+    // lowercase, set for every account made by the users script
+    username: string | null;
     emailVerified: Generated<boolean>;
     image: string | null;
     role: Generated<Role>;

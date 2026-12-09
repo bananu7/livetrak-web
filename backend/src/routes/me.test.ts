@@ -15,7 +15,7 @@ describe('GET /api/me', () => {
             const res = await t.request('/api/me', { as: role });
             expect(res.status).toBe(200);
             const body = await res.json();
-            expect(body).toEqual({ id: expect.any(String), name: role, email: `${role}@example.com`, role });
+            expect(body).toEqual({ id: expect.any(String), name: role, email: `${role}@example.com`, username: null, role });
         }
     });
 });
