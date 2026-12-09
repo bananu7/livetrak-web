@@ -1,5 +1,5 @@
 # build stage
-FROM node:18
+FROM node:22
 
 WORKDIR /var/lib/app
 COPY ./package.json ./version.tx[t] ./
