@@ -3,9 +3,10 @@
 
 import { sql } from 'kysely';
 import type {
-    ApiError, SessionDetail, SessionMarker, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
+    ApiError, SessionDetail, SessionMarker, SessionMix, SessionNote, SessionSummary, SessionTrack,
 } from '../api/types.js';
 import { listServableFiles, resolveFileInFolder, resolveSessionFolder, serveFile } from '../files.js';
+import { regionQuery, toSessionRegion } from '../db/regions.js';
 import { requireRole, type RouteModule } from '../http.js';
 
 const MAX_ID = 2 ** 31 - 1; // Postgres integer
@@ -90,13 +91,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
                 .where('sessionId', '=', id)
                 .orderBy('markerIndex')
                 .execute(),
-            db.selectFrom('regions')
-                .leftJoin('songs', 'songs.id', 'regions.songId')
-                .select([
-                    'regions.id', 'regions.startSeconds', 'regions.endSeconds', 'regions.songId',
-                    'songs.title as songTitle', 'regions.source', 'regions.confidence',
-                    'regions.confirmedBy', 'regions.confirmedAt',
-                ])
+            regionQuery(db)
                 .where('regions.sessionId', '=', id)
                 .orderBy('regions.startSeconds')
                 .orderBy('regions.id')
@@ -132,7 +127,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
             title: session.title,
             tracks: tracks.map((t): SessionTrack => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null })),
             markers: markers satisfies SessionMarker[],
-            regions: regions.map((r): SessionRegion => ({ ...r, confirmedAt: iso(r.confirmedAt) })),
+            regions: regions.map(toSessionRegion),
             notes: notes.map((n): SessionNote => ({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt) })),
             mixes: mixes.map((m): SessionMix => ({ ...m, createdAt: iso(m.createdAt), updatedAt: iso(m.updatedAt) })),
             files: folderPath ? await listServableFiles(folderPath) : [],

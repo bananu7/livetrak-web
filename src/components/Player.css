@@ -108,3 +108,48 @@
     color: inherit;
     text-decoration: none;
 }
+
+.markerList li .itemText {
+    justify-self: start;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.transport .markerList li span {
+    font-size: 15px;
+    padding: 0;
+}
+
+.markerList li .itemTime {
+    color: #aaa;
+}
+
+.transport .markerList li .itemName {
+    font-family: inherit;
+    color: #ddd;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.transport .markerList li .itemBpm {
+    font-size: 12px;
+    color: #9c9;
+    white-space: nowrap;
+}
+
+.markerList li .dot.song {
+    background-color: #4a90d9;
+    border-color: #24496d;
+}
+
+.markerList li.regionItem.playing {
+    background-color: #1f3d1c;
+}
+
+.markerList li.regionItem.selected {
+    border-color: #fff;
+}

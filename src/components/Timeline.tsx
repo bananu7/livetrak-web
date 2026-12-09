@@ -4,6 +4,8 @@ import { formatProjectTime } from '../zoom/formatProjectTime'
 import { clamp, timeFromPointer } from './timelineMath';
 import { WaveformLane } from './WaveformLane';
 import { Peaks } from '../peaks/peaks';
+import { RegionLane } from './RegionLane';
+import type { SessionRegion } from '../../backend/src/api/types';
 import './Timeline.css'
 
 export type TimelineLane = {
@@ -20,6 +22,10 @@ export type TimelineProps = {
     // per-track waveform lanes drawn above the scrubber; dragging or clicking
     // on them seeks just like the scrubber track
     lanes?: TimelineLane[],
+    // song regions, drawn as a row of blocks above the waveforms
+    regions?: SessionRegion[],
+    selectedRegionId?: number | null,
+    onSelectRegion?: (region: SessionRegion) => void,
 }
 
 const KEY_STEP_SECONDS = 5;
@@ -40,8 +46,8 @@ export function Timeline(props: TimelineProps) {
     const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0)
             return;
-        // Markers handle their own clicks; don't start a drag from them.
-        if ((e.target as Element).closest('.marker'))
+        // Markers and regions handle their own clicks; don't start a drag from them.
+        if ((e.target as Element).closest('.marker, .region'))
             return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -107,6 +113,14 @@ export function Timeline(props: TimelineProps) {
                 onLostPointerCapture={onPointerCancel}
                 onKeyDown={onKeyDown}
             >
+                {props.regions && props.regions.length > 0 &&
+                    <RegionLane
+                        regions={props.regions}
+                        duration={props.projectLength}
+                        selectedId={props.selectedRegionId ?? null}
+                        onSelect={props.onSelectRegion}
+                    />
+                }
                 {props.lanes && props.lanes.length > 0 &&
                     <div className="lanes">
                         {props.lanes.map(l =>

@@ -374,6 +374,13 @@ describe('session read API', () => {
 
             const detail = await (await t.request(`/api/sessions/${sessionId}`, { as: 'listener' })).json() as SessionDetail;
             expect(detail.tracks.map(tr => [tr.file, tr.hasPeaks])).toEqual([['TRACK01.m4a', true], ['TRACK09_10.m4a', false], ['TRACK05.m4a', false]]);
+            expect(detail.regions.map(r => r.bpm)).toEqual([null, null, null]);
+
+            // tempo per region, as the worker stores it
+            const region = await t.db.selectFrom('regions').select('id').where('sessionId', '=', sessionId).where('startSeconds', '=', 300).executeTakeFirstOrThrow();
+            await t.db.insertInto('analysis').values({ sessionId, regionId: region.id, kind: 'tempo', data: JSON.stringify({ bpm: 123.5, beats: [300.1] }) }).execute();
+            const withTempo = await (await t.request(`/api/sessions/${sessionId}`, { as: 'listener' })).json() as SessionDetail;
+            expect(withTempo.regions.map(r => [r.startSeconds, r.bpm])).toEqual([[10, null], [300, 123.5], [500, null]]);
 
             // wrong session, unknown resolution, signed out
             expect((await t.request(`/api/sessions/${olderId}/tracks/${track.id}/peaks/overview`, { as: 'listener' })).status).toBe(404);

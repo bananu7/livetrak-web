@@ -3,7 +3,8 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    SessionDetail, SessionSummary, SessionTrack, TrackListPut, UploadBatch, UploadDeclaration,
+    RegionInput, RegionPatch, SessionDetail, SessionRegion, SessionSummary, SessionTrack, Song, SongInput,
+    TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
 export type Role = 'listener' | 'editor' | 'admin';
@@ -89,6 +90,29 @@ export function listSessions(): Promise<SessionSummary[]> {
 
 export function getSession(id: number): Promise<SessionDetail> {
     return request(`/api/sessions/${id}`);
+}
+
+// --- songs and regions (writes need editor) ---------------------------------
+
+export function listSongs(): Promise<Song[]> {
+    return request('/api/songs');
+}
+
+export function createSong(title: string): Promise<Song> {
+    return request('/api/songs', { method: 'POST', body: JSON.stringify({ title } satisfies SongInput) });
+}
+
+export function createRegion(sessionId: number, body: RegionInput): Promise<SessionRegion> {
+    return request(`/api/sessions/${sessionId}/regions`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// Any change to a worker's guess also confirms it, so the worker keeps it.
+export function patchRegion(id: number, body: RegionPatch): Promise<SessionRegion> {
+    return request(`/api/regions/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export function deleteRegion(id: number): Promise<void> {
+    return request(`/api/regions/${id}`, { method: 'DELETE' });
 }
 
 export function saveTracks(sessionId: number, body: TrackListPut): Promise<SessionTrack[]> {

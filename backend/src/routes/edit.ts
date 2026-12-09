@@ -11,6 +11,7 @@ import type { Kysely } from 'kysely';
 import type {
     ApiError, MixTemplate, SessionMix, SessionNote, SessionRegion, SessionTrack, Song, WithUnmatched,
 } from '../api/types.js';
+import { regionQuery, toSessionRegion } from '../db/regions.js';
 import type { Database } from '../db/schema.js';
 import { type AppEnv, currentUser, hasRole, requireRole, type RouteModule } from '../http.js';
 import { MIX_DATA_VERSION, type MixData, parseMixData, rekeyChannels } from '../mix/format.js';
@@ -561,15 +562,7 @@ async function sessionTracks(db: Kysely<Database>, sessionId: number): Promise<S
 }
 
 async function region(db: Kysely<Database>, id: number): Promise<SessionRegion> {
-    const r = await db.selectFrom('regions')
-        .leftJoin('songs', 'songs.id', 'regions.songId')
-        .select([
-            'regions.id', 'regions.startSeconds', 'regions.endSeconds', 'regions.songId', 'songs.title as songTitle',
-            'regions.source', 'regions.confidence', 'regions.confirmedBy', 'regions.confirmedAt',
-        ])
-        .where('regions.id', '=', id)
-        .executeTakeFirstOrThrow();
-    return { ...r, confirmedAt: r.confirmedAt ? iso(r.confirmedAt) : null };
+    return toSessionRegion(await regionQuery(db).where('regions.id', '=', id).executeTakeFirstOrThrow());
 }
 
 async function note(db: Kysely<Database>, id: number): Promise<SessionNote> {

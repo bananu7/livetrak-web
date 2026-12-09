@@ -53,6 +53,8 @@ export type SessionRegion = {
     confidence: number | null,
     confirmedBy: string | null,
     confirmedAt: string | null,
+    // beats per minute the analysis worker measured; null if it hasn't (yet)
+    bpm: number | null,
 };
 
 export type SessionNote = {
