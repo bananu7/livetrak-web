@@ -112,7 +112,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
                 .leftJoin('users', 'users.id', 'mixes.authorId')
                 .select([
                     'mixes.id', 'mixes.name', 'mixes.authorId', 'users.name as authorName',
-                    'mixes.songId', 'mixes.regionId', 'mixes.dataVersion', 'mixes.data',
+                    'mixes.songId', 'mixes.regionId', 'mixes.atSeconds', 'mixes.dataVersion', 'mixes.data',
                     'mixes.createdAt', 'mixes.updatedAt',
                 ])
                 .where('mixes.sessionId', '=', id)

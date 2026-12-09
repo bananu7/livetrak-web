@@ -68,8 +68,12 @@ export async function importSession(db: Kysely<Database>, sessionRoot: string, f
         }
         const sessionId = inserted.id;
 
-        const list = ownList ?? proposeTrackList(files, await previousTrackList(trx, folder));
-        const tracks = trackRows(sessionId, files, list);
+        // Without its own tracks.json the session follows the previous one,
+        // including which channels were hidden: an unused channel usually stays unused.
+        const previous = ownList ? null : await previousTracks(trx, folder);
+        const list = ownList
+            ?? proposeTrackList(files, previous?.visible ?? null).filter(t => !previous?.hidden.has(t.url));
+        const tracks = trackRows(sessionId, files, list, previous?.hidden);
         await trx.insertInto('tracks').values(tracks).execute();
 
         if (markers.length > 0) {
@@ -126,9 +130,10 @@ async function readMarkers(dir: string): Promise<number[]> {
     }
 }
 
-// The visible tracks of the closest earlier session in the DB, in mixer
-// order, as a template. Folder names sort chronologically.
-async function previousTrackList(db: Kysely<Database>, folder: string): Promise<TrackMeta[] | null> {
+// The tracks of the closest earlier session in the DB, as a template: the
+// visible ones in mixer order, and the hidden ones' names by file.
+// Folder names sort chronologically.
+async function previousTracks(db: Kysely<Database>, folder: string): Promise<{ visible: TrackMeta[], hidden: Map<string, string> } | null> {
     const prev = await db.selectFrom('sessions')
         .select('id')
         .where('folder', '<', folder)
@@ -139,17 +144,20 @@ async function previousTrackList(db: Kysely<Database>, folder: string): Promise<
     if (!prev)
         return null;
     const tracks = await db.selectFrom('tracks')
-        .select(['file', 'name'])
+        .select(['file', 'name', 'position'])
         .where('sessionId', '=', prev.id)
-        .where('position', 'is not', null)
         .orderBy('position')
         .execute();
-    return tracks.map(t => ({ url: t.file, name: t.name }));
+    return {
+        visible: tracks.filter(t => t.position !== null).map(t => ({ url: t.file, name: t.name })),
+        hidden: new Map(tracks.filter(t => t.position === null).map(t => [t.file, t.name])),
+    };
 }
 
 // One row per track file: listed ones get their list position, the rest are
-// stored hidden (position null) under a default name so they can be enabled later.
-function trackRows(sessionId: number, files: string[], list: TrackMeta[]): NewTrack[] {
+// stored hidden (position null) under their previous or a default name, so they
+// can be enabled later.
+function trackRows(sessionId: number, files: string[], list: TrackMeta[], hiddenNames?: Map<string, string>): NewTrack[] {
     const listed = new Map(list.map((t, i) => [t.url, { name: t.name, position: i }]));
     return files.map(file => {
         const entry = listed.get(file);
@@ -158,7 +166,7 @@ function trackRows(sessionId: number, files: string[], list: TrackMeta[]): NewTr
             file,
             channel: trackChannel(file),
             channelCount: isStereoTrackFile(file) ? 2 : 1,
-            name: entry?.name ?? defaultTrackName(file),
+            name: entry?.name ?? hiddenNames?.get(file) ?? defaultTrackName(file),
             position: entry?.position ?? null,
         };
     });

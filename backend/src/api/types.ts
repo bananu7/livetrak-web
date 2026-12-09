@@ -71,8 +71,11 @@ export type SessionMix = {
     authorName: string | null,
     songId: number | null,
     regionId: number | null,
+    // pinned in the session timeline: during playback the latest snapshot at or
+    // before the playhead applies; null = saved but not placed
+    atSeconds: number | null,
     dataVersion: number,
-    // shape given by dataVersion
+    // MixData (below) for dataVersion 1
     data: unknown,
     createdAt: string,
     updatedAt: string,
@@ -99,3 +102,81 @@ export type SessionDetail = Omit<SessionSummary, 'trackCount' | 'regionCount' | 
     // empty if the folder is missing. Use it to tell whether peaks exist.
     files: SessionFile[],
 };
+
+// --- Mixes (format version 1) ------------------------------------------------
+// Values are physical, not knob positions. Session mixes key `channels` by
+// track file (TRACK09_10.m4a); templates key them by track name ("Keys").
+
+export type MidFrequency = 100 | 140 | 200 | 250 | 315 | 500 | 800 | 1000 | 1300 | 2000 | 3000 | 5000 | 8000;
+
+export type ChannelState = {
+    volumeDb: number,          // -120..24 (the fader spans -40..+10 today)
+    mute: boolean,
+    solo: boolean,
+    pan: number,               // -1..1
+    fxSend: number,            // 0..1
+    eq: {
+        bypass: boolean,
+        lowCut: boolean,
+        highDb: number,        // -24..24
+        midDb: number,
+        midFrequency: MidFrequency,
+        lowDb: number,
+    },
+};
+
+export type BusState = { volumeDb: number, mute: boolean };
+
+export type MixData = {
+    channels: Record<string, ChannelState>,
+    master: BusState,
+    fxReturn: BusState,
+};
+
+// GET /api/mix-templates -> MixTemplate[]
+export type MixTemplate = {
+    id: number,
+    name: string,
+    authorId: string | null,
+    authorName: string | null,
+    data: MixData,
+    createdAt: string,
+    updatedAt: string,
+};
+
+// --- Edit API request bodies (editor role) -------------------------------------
+
+// PATCH /api/sessions/:id
+export type SessionPatch = { title: string | null };
+
+// PUT /api/sessions/:id/tracks: every track of the session exactly once, in
+// mixer order; hidden ones are kept (by id) but get no position.
+export type TrackListPut = { tracks: { id: number, name: string, hidden: boolean }[] };
+
+// GET /api/songs -> Song[]
+export type Song = { id: number, title: string, notes: string | null, regionCount: number };
+// POST /api/songs, PATCH /api/songs/:id (partial)
+export type SongInput = { title: string, notes?: string | null };
+
+// POST /api/sessions/:id/regions; PATCH /api/regions/:id (partial, plus `confirm`)
+export type RegionInput = { startSeconds: number, endSeconds: number, songId?: number | null };
+export type RegionPatch = Partial<RegionInput> & { confirm?: boolean };
+
+// POST /api/sessions/:id/notes; PATCH /api/notes/:id (partial)
+export type NoteInput = { body: string, atSeconds?: number | null, regionId?: number | null };
+
+// POST /api/sessions/:id/mixes; PATCH /api/mixes/:id (partial; templates take name and data only)
+export type MixInput = {
+    name: string,
+    data: MixData,
+    atSeconds?: number | null,
+    songId?: number | null,
+    regionId?: number | null,
+};
+
+// POST /api/mixes/:id/template -> MixTemplate (+ unmatched)
+export type SaveAsTemplate = { name: string };
+// POST /api/sessions/:id/mixes/from-template -> SessionMix (+ unmatched)
+export type ApplyTemplate = { templateId: number, name?: string, atSeconds?: number | null };
+// channel keys that had no counterpart (no track with that name/file)
+export type WithUnmatched<T> = T & { unmatched: string[] };

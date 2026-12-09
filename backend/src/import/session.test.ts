@@ -142,14 +142,13 @@ describe('session import', () => {
         const counts = await importAll(db, root, () => {}, { folders: ['240122_120000', '240115_120000', '240108_120000', '240101_120000'] });
         expect(counts).toEqual({ created: 4, existing: 0, skipped: 0, failed: 0 });
 
-        expect(await mixerOf('240108_120000')).toEqual([
-            'TRACK09_10.m4a=Keys', 'TRACK01.m4a=Kick', 'TRACK02.m4a=Bass',
-            // hidden in the template, so not part of it: appended like any new file
-            'TRACK03.m4a=3', 'TRACK11_12.m4a=11/12',
-        ]);
+        // tracks hidden in the template (TRACK03, TRACK11_12) stay hidden
+        expect(await mixerOf('240108_120000')).toEqual(['TRACK09_10.m4a=Keys', 'TRACK01.m4a=Kick', 'TRACK02.m4a=Bass']);
+        const hidden = (await tracksOf('240108_120000')).filter(t => t.position === null);
+        expect(hidden.map(t => `${t.file}=${t.name}`)).toEqual(['TRACK03.m4a=3', 'TRACK11_12.m4a=11/12']);
+        // a file new here (TRACK05) is appended, visible
         expect(await mixerOf('240115_120000')).toEqual([
-            'TRACK09_10.m4a=Keys', 'TRACK01.m4a=Kick', 'TRACK02.m4a=Bass', 'TRACK03.m4a=3', 'TRACK11_12.m4a=11/12',
-            'TRACK05.m4a=5',
+            'TRACK09_10.m4a=Keys', 'TRACK01.m4a=Kick', 'TRACK02.m4a=Bass', 'TRACK05.m4a=5',
         ]);
         expect(await mixerOf('240122_120000')).toEqual(['TRACK01.m4a=Kick', 'TRACK02.m4a=Bass']);
     });
