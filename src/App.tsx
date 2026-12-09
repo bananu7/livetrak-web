@@ -32,6 +32,10 @@ function App() {
         return () => { };
     }, []);
 
+    useEffect(() => {
+        document.title = folder ? `${folder} - livetrak-web` : 'livetrak-web';
+    }, [folder]);
+
     if (!token) {
         return <span>Getting token...</span>;
     }
