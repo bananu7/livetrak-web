@@ -28,9 +28,11 @@ export type TestApp = {
     close: () => Promise<void>,
 };
 
-export async function createTestApp(opts: { sessionRoot?: string } = {}): Promise<TestApp> {
+// Rate limiting is off by default: the cookie helper signs in once per role,
+// and every request comes from the same (fallback) client IP.
+export async function createTestApp(opts: { sessionRoot?: string, rateLimit?: boolean } = {}): Promise<TestApp> {
     const db = await createTestDb();
-    const auth = createAuth(db, { secret: 'x'.repeat(32), baseURL: TEST_BASE_URL });
+    const auth = createAuth(db, { secret: 'x'.repeat(32), baseURL: TEST_BASE_URL, rateLimit: opts.rateLimit ?? false });
     const dir = await mkdtemp(join(tmpdir(), 'livetrak-test-'));
     const deps: AppDeps = {
         db,
