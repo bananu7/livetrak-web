@@ -11,7 +11,8 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "migrate": "node dist/cli/migrate.js",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "import": "node dist/cli/import.js"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
