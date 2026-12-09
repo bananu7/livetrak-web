@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react'
 import { ChannelStrip } from './ChannelStrip.tsx'
 import { ChannelController } from '../audio'
 import { Fader } from './Fader'
-import { MuteButton } from './MuteButton'
+import { MuteButton, SoloButton } from './MuteButton'
 import { Meter } from './Meter'
 import { dbToGain, faderPosToDb } from '../audio/util'
 import './Channel.css'
@@ -26,6 +26,13 @@ export function Channel(props: ChannelProps) {
         });
     }, [props.controller.setMute]);
 
+    const [soloed, setSoloed] = useState(false);
+    const soloClick = useCallback(() => {
+        const s = !soloed;
+        props.controller.setSolo(s);
+        setSoloed(s);
+    }, [soloed, props.controller]);
+
     const setVolume = useCallback((vol: number) => {
         setVolumeState(vol);
 
@@ -43,6 +50,7 @@ export function Channel(props: ChannelProps) {
             <ChannelStrip controller={props.controller} />
             <div className={"recPlayWrapper"}><div className={"statusLamp " + statusClass} role="img" aria-label={`Status: ${props.status}`}/>ERR / PLAY</div>
             <div style={{width: '100%'}}>
+                <SoloButton soloed={soloed} onClick={soloClick} />
                 <MuteButton muted={muted} onClick={muteClick} />
             </div>
             <div style={{display: 'flex', marginLeft: '-10px'}}>

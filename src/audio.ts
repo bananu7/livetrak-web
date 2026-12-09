@@ -25,6 +25,7 @@ export type EqController = {
 
 export type ChannelController = EqController & {
     setMute: (mute: boolean) => void;
+    setSolo: (solo: boolean) => void;
     setEqBypass: (bypassEq: boolean) => void;
     setFxSend: (fxSend: number) => void;
     setGain: (gain: number) => void;
@@ -47,6 +48,12 @@ export class AudioSystem {
     fxMasterMuteNode: GainNode;
 
     reverb: AdvancedReverb;
+
+    // Solo-in-place: while any channel is soloed, every channel that isn't is silenced
+    // by its solo node. Keyed by an id unique to each makeAudio call.
+    private soloNodes = new Map<number, GainNode>();
+    private soloedChannels = new Set<number>();
+    private nextChannelId = 0;
 
     constructor() {
         console.log("[audio] Creating new AudioSystem");
@@ -117,10 +124,12 @@ export class AudioSystem {
         // TODO confirm with physical unit that the FX are indeed post-fader on master.
 
         /*
-            node --> gainNode -> muteNode --> EQ -> pan -> masterGain -> masterMute        ----> output
-                 \                        \-> fxGain -> fxMasterGain -> [reverb] -> fxMute --/
-                  \-> analyser 
+            node --> gainNode -> muteNode -> soloNode --> EQ -> pan -> masterGain -> masterMute        ----> output
+                                         \           \-> fxGain -> fxMasterGain -> [reverb] -> fxMute --/
+                                          \-> analyser
         */
+        // The meter taps the signal before the solo node, so channels silenced by another
+        // channel's solo still show activity.
 
         // This shenanigan is necessary as only one MediaElementSource can exist for a given node
         // but we can reuse the existing one if already present.
@@ -130,6 +139,7 @@ export class AudioSystem {
         const gainNode = this.audioContext.createGain();
         const fxGainNode = this.audioContext.createGain();
         const muteNode = this.audioContext.createGain();
+        const soloNode = this.audioContext.createGain();
         const analyser = this.createAnalyser(name);
 
         gainNode.gain.value = 1.0;
@@ -137,29 +147,54 @@ export class AudioSystem {
 
         node.connect(gainNode);
         gainNode.connect(muteNode);
-        muteNode.connect(fxGainNode);
+        muteNode.connect(soloNode);
         muteNode.connect(analyser); // PFL
+        soloNode.connect(fxGainNode);
         fxGainNode.connect(this.fxMasterGainNode);
 
-        const [eqController, setEqBypass, eqNodes] = this.makeEqChain(muteNode, this.masterGainNode);
+        const [eqController, setEqBypass, eqNodes] = this.makeEqChain(soloNode, this.masterGainNode);
+
+        const channelId = this.nextChannelId++;
+        this.soloNodes.set(channelId, soloNode);
+        this.updateSoloGains();
 
         // TODO analyser cleanup
         const deleter = () => {
             console.log(`[audio] Deleting audio ${name}`);
-            const nodes = [node, gainNode, muteNode, analyser, fxGainNode, ...eqNodes];
+            const nodes = [node, gainNode, muteNode, soloNode, analyser, fxGainNode, ...eqNodes];
             nodes.forEach(n => n.disconnect());
+            this.soloNodes.delete(channelId);
+            this.soloedChannels.delete(channelId);
+            this.updateSoloGains();
             deleteTimingsrc();
         };
 
         const controller: ChannelController = {
             setGain: g => gainNode.gain.value = g,
             setMute: m => muteNode.gain.value = m ? 0 : 1,
+            setSolo: s => {
+                if (s)
+                    this.soloedChannels.add(channelId);
+                else
+                    this.soloedChannels.delete(channelId);
+                this.updateSoloGains();
+            },
             setFxSend: f => fxGainNode.gain.value = f,
             setEqBypass,
             ...eqController
         };
 
         return [controller, deleter];
+    }
+
+    private updateSoloGains() {
+        const anySoloed = this.soloedChannels.size > 0;
+        const now = this.audioContext.currentTime;
+        for (const [id, soloNode] of this.soloNodes) {
+            const audible = !anySoloed || this.soloedChannels.has(id);
+            // Short ramp so toggling solo doesn't click.
+            soloNode.gain.setTargetAtTime(audible ? 1 : 0, now, 0.01);
+        }
     }
 
     getMasterChannelController(): SimpleChannelController {
