@@ -117,21 +117,32 @@
     box-shadow: 1px 4px 6px 0px rgba(0, 0, 0, 0.15);
 }
 
+/* Non-interactive status lamp (ERR / PLAY): same look as the soft buttons, but not clickable */
+.channel .statusLamp {
+    display: block;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background-color: #999;
+    border: 3px solid #333;
+    box-shadow: 1px 4px 6px 0px rgba(0, 0, 0, 0.15);
+    cursor: default;
+}
+
 /* red lamp-like */
-.channel button.toggledRed {
+.channel button.toggledRed, .channel .statusLamp.toggledRed {
     border-color: #6e3243;
     background: radial-gradient(circle, #e3a8b1 0%, #a85160 100%);
     filter: drop-shadow(0px 0px 5px #a85160 );
 }
 
 /* yellow lamp-like */
-.channel button.toggledYellow, .channel button.toggled {
+.channel button.toggledYellow, .channel button.toggled, .channel .statusLamp.toggledYellow {
     border-color: #6e410e;
     background: radial-gradient(circle, rgba(251,235,63,1) 0%, rgba(252,166,70,1) 100%);
     filter: drop-shadow(0px 0px 5px rgba(252,166,70,1) );
 }
 
-.channel button.toggledGreen {
+.channel button.toggledGreen, .channel .statusLamp.toggledGreen {
     border-color: #628820;
     background: radial-gradient(circle, #a4e236 0%, #94cb31 100%);
     filter: drop-shadow(0px 0px 5px #a4e236 );
@@ -148,7 +159,7 @@
     align-items: center;
 }
 
-.recPlayWrapper button {
+.recPlayWrapper .statusLamp {
     width: 27px;
     height: 27px;
 }
