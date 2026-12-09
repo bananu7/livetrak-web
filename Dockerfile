@@ -2,7 +2,7 @@
 FROM node:18
 
 WORKDIR /var/lib/app
-COPY ./package.json ./
+COPY ./package.json ./version.tx[t] ./
 COPY ./package-lock.json ./
 COPY ./tsconfig.json ./
 COPY ./tsconfig.node.json ./
