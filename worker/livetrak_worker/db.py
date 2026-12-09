@@ -1,0 +1,267 @@
+"""Postgres access: the job queue protocol and the few reads/writes analysis needs.
+
+Kept thin on purpose. The analysis pipeline talks to a `Store` (a Protocol),
+so tests run it against an in-memory fake; `PgStore` is the only code that
+knows SQL for the session tables. The schema is owned by the backend
+(backend/src/db/migrations/0001_initial.ts) and the queue protocol by
+backend/src/db/jobs.ts: the queue functions below mirror that file's SQL and
+must change in step with it.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from .segment import Span, drop_overlapping
+
+
+# --- rows --------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Job:
+    id: int
+    type: str
+    payload: dict[str, Any]
+    attempts: int
+    max_attempts: int
+
+
+@dataclass(frozen=True)
+class Session:
+    id: int
+    folder: str
+
+
+@dataclass(frozen=True)
+class Track:
+    id: int
+    file: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Region:
+    id: int
+    start: float
+    end: float
+
+
+class Store(Protocol):
+    """What the analysis pipeline needs from the database."""
+
+    def get_session(self, session_id: int) -> Session | None: ...
+
+    def get_tracks(self, session_id: int) -> list[Track]: ...
+
+    def get_markers(self, session_id: int) -> list[float]: ...
+
+    def upsert_analysis(self, *, session_id: int, track_id: int | None, region_id: int | None,
+                        kind: str, version: int, data: dict[str, Any] | None,
+                        blob: bytes | None = None) -> None: ...
+
+    def replace_auto_regions(self, session_id: int, spans: Sequence[Span]) -> list[Region]:
+        """Deletes the session's unreviewed auto regions and inserts `spans`,
+        skipping any that overlap a remaining (manual or confirmed) region.
+        Returns the inserted regions. Atomic."""
+        ...
+
+    def heartbeat(self) -> None:
+        """Called between steps of a long job; see PgStore.heartbeat."""
+        ...
+
+
+# --- queue (mirrors backend/src/db/jobs.ts) ----------------------------------
+
+def claim(conn: psycopg.Connection, worker_id: str, types: Sequence[str]) -> Job | None:
+    """Claims the highest-priority ready job of one of `types`, or None."""
+    if not types:
+        return None
+    row = conn.execute(
+        """
+        update jobs
+           set status = 'running', attempts = attempts + 1,
+               locked_by = %(worker)s, locked_at = now(), updated_at = now()
+         where id = (
+               select id from jobs
+                where status = 'queued' and run_after <= now() and type = any(%(types)s)
+                order by priority desc, run_after, id
+                limit 1
+                  for update skip locked)
+        returning id, type, payload, attempts, max_attempts
+        """,
+        {"worker": worker_id, "types": list(types)},
+    ).fetchone()
+    if row is None:
+        return None
+    id_, type_, payload, attempts, max_attempts = row
+    if isinstance(payload, str):
+        payload = json.loads(payload)
+    return Job(id_, type_, payload or {}, attempts, max_attempts)
+
+
+def complete(conn: psycopg.Connection, job_id: int) -> None:
+    conn.execute(
+        """
+        update jobs
+           set status = 'done', locked_by = null, locked_at = null, last_error = null,
+               updated_at = now(), finished_at = now()
+         where id = %s and status = 'running'
+        """,
+        (job_id,),
+    )
+
+
+def fail(conn: psycopg.Connection, job_id: int, error: str, backoff_seconds: float = 60) -> None:
+    """Retries after `backoff_seconds * attempts` while attempts remain, else marks the job failed."""
+    conn.execute(
+        """
+        update jobs
+           set status = case when attempts < max_attempts then 'queued' else 'failed' end,
+               run_after = now() + make_interval(secs => %(backoff)s::float8 * attempts),
+               finished_at = case when attempts < max_attempts then null else now() end,
+               locked_by = null, locked_at = null,
+               last_error = %(error)s, updated_at = now()
+         where id = %(id)s and status = 'running'
+        """,
+        {"id": job_id, "error": error[:10_000], "backoff": backoff_seconds},
+    )
+
+
+def requeue_stale(conn: psycopg.Connection, lock_timeout_seconds: float) -> int:
+    """Puts running jobs whose lock is older than the timeout back in the queue
+    (their worker died). The attempt they used still counts. Returns how many."""
+    cur = conn.execute(
+        """
+        update jobs
+           set status = case when attempts < max_attempts then 'queued' else 'failed' end,
+               finished_at = case when attempts < max_attempts then null else now() end,
+               last_error = 'lock expired (worker ' || coalesce(locked_by, '?') || ' stopped responding)',
+               locked_by = null, locked_at = null, updated_at = now()
+         where status = 'running' and locked_at < now() - make_interval(secs => %s::float8)
+        """,
+        (lock_timeout_seconds,),
+    )
+    return cur.rowcount
+
+
+# Worker-side additions; not in jobs.ts because only the worker needs them.
+
+def release(conn: psycopg.Connection, job_id: int, worker_id: str) -> None:
+    """Hands a job back untouched on shutdown: queued, runnable now, and the
+    attempt this worker used is given back (it didn't fail, it was stopped)."""
+    conn.execute(
+        """
+        update jobs
+           set status = 'queued', attempts = greatest(attempts - 1, 0),
+               locked_by = null, locked_at = null, updated_at = now()
+         where id = %s and status = 'running' and locked_by = %s
+        """,
+        (job_id, worker_id),
+    )
+
+
+def touch(conn: psycopg.Connection, job_id: int, worker_id: str) -> bool:
+    """Refreshes locked_at so a long job isn't requeued as stale while it is
+    still making progress. False if the job is no longer ours (it was
+    requeued by someone else's requeue_stale): the caller should stop."""
+    cur = conn.execute(
+        "update jobs set locked_at = now(), updated_at = now()"
+        " where id = %s and status = 'running' and locked_by = %s",
+        (job_id, worker_id),
+    )
+    return cur.rowcount == 1
+
+
+class LostLock(RuntimeError):
+    pass
+
+
+# --- session tables ----------------------------------------------------------
+
+class PgStore:
+    """`Store` over a psycopg connection in autocommit mode; multi-statement
+    writes open their own transaction."""
+
+    def __init__(self, conn: psycopg.Connection, job_id: int | None = None, worker_id: str = "") -> None:
+        self.conn = conn
+        self.job_id = job_id
+        self.worker_id = worker_id
+
+    def get_session(self, session_id: int) -> Session | None:
+        row = self.conn.execute("select id, folder from sessions where id = %s", (session_id,)).fetchone()
+        return Session(row[0], row[1]) if row else None
+
+    def get_tracks(self, session_id: int) -> list[Track]:
+        rows = self.conn.execute(
+            "select id, file, name from tracks where session_id = %s order by position nulls last, id",
+            (session_id,),
+        ).fetchall()
+        return [Track(*r) for r in rows]
+
+    def get_markers(self, session_id: int) -> list[float]:
+        rows = self.conn.execute(
+            "select position_seconds from markers where session_id = %s order by position_seconds",
+            (session_id,),
+        ).fetchall()
+        return [float(r[0]) for r in rows]
+
+    def upsert_analysis(self, *, session_id: int, track_id: int | None, region_id: int | None,
+                        kind: str, version: int, data: dict[str, Any] | None,
+                        blob: bytes | None = None) -> None:
+        # The unique constraint is NULLS NOT DISTINCT, so rows with a null
+        # track_id/region_id conflict too and ON CONFLICT can use it.
+        self.conn.execute(
+            """
+            insert into analysis (session_id, track_id, region_id, kind, version, data, blob)
+            values (%s, %s, %s, %s, %s, %s, %s)
+            on conflict (kind, session_id, track_id, region_id) do update
+               set version = excluded.version, data = excluded.data, blob = excluded.blob,
+                   created_at = now()
+            """,
+            (session_id, track_id, region_id, kind, version,
+             Jsonb(data) if data is not None else None, blob),
+        )
+
+    def replace_auto_regions(self, session_id: int, spans: Sequence[Span]) -> list[Region]:
+        with self.conn.transaction():
+            # Regions a person has touched (confirmed, or tagged with a song)
+            # are theirs now; only untouched proposals are ours to replace.
+            self.conn.execute(
+                "delete from regions where session_id = %s and source = 'auto'"
+                " and confirmed_at is null and song_id is null",
+                (session_id,),
+            )
+            kept = self.conn.execute(
+                "select start_seconds, end_seconds from regions where session_id = %s",
+                (session_id,),
+            ).fetchall()
+            out: list[Region] = []
+            for s in drop_overlapping(spans, [(float(a), float(b)) for a, b in kept]):
+                row = self.conn.execute(
+                    "insert into regions (session_id, start_seconds, end_seconds, source, confidence)"
+                    " values (%s, %s, %s, 'auto', %s) returning id",
+                    (session_id, s.start, s.end, s.confidence),
+                ).fetchone()
+                assert row is not None
+                out.append(Region(row[0], s.start, s.end))
+            return out
+
+    def heartbeat(self) -> None:
+        if self.job_id is not None and not touch(self.conn, self.job_id, self.worker_id):
+            raise LostLock(f"job {self.job_id} is no longer locked by {self.worker_id}")
+
+
+def connect(url: str) -> psycopg.Connection:
+    return psycopg.connect(url, autocommit=True, application_name="livetrak-worker")
+
+
+__all__ = [
+    "Job", "Session", "Track", "Region", "Store", "PgStore", "LostLock",
+    "claim", "complete", "fail", "requeue_stale", "release", "touch", "connect",
+]

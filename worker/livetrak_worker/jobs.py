@@ -1,0 +1,149 @@
+"""Job handlers. `analyze-session` is the only one so far.
+
+analyze-session {"sessionId": N} is enqueued by the backend after an upload
+(priority 10) and by the backfill (priority 0). It is idempotent: every
+result is an upsert, and auto regions are replaced, so re-running a session
+is always safe.
+
+Steps, each committed on its own so a retry after a crash doesn't lose
+finished work for nothing (it is recomputed anyway, but the player can show
+peaks before tempo is done):
+ 1. per track, one decode: both peak resolutions -> analysis rows, and a
+    loudness envelope kept in memory for step 2;
+ 2. song segmentation -> auto regions (unreviewed ones replaced);
+ 3. tempo + beats for each new auto region;
+ 4. an `analysis-run` row marking the session done.
+
+Extension points (TODO, out of scope for now):
+ - embeddings per region window (CLAP / OpenL3) into `embeddings`, then song
+   identification against confirmed regions (regions.song_id) - add a step
+   after 3, or a separate `embed-region` job type enqueued from here so the
+   heavy model runs in its own pod;
+ - the tagging review queue (low-confidence regions first) lives in the
+   backend/player and only needs regions.confidence, written here.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import segment as seg
+from . import tempo as tempo_mod
+from .audio import Interrupted
+from .db import Job, Store
+from .features import FRAME_SECONDS, TrackFeatures, analyse_track
+from .peaks import encode_dat
+
+log = logging.getLogger(__name__)
+
+# Bump when an algorithm changes in a way that should invalidate stored results.
+PEAKS_VERSION = 1
+TEMPO_VERSION = 1
+RUN_VERSION = 1
+
+
+@dataclass
+class Context:
+    store: Store
+    session_root: Path
+    should_stop: Callable[[], bool] = lambda: False
+    segment_params: seg.Params = field(default_factory=seg.Params)
+    tempo_max_seconds: float = tempo_mod.MAX_SECONDS
+
+    def checkpoint(self) -> None:
+        """Between units of work: stop if asked, and keep the job lock fresh."""
+        if self.should_stop():
+            raise Interrupted()
+        self.store.heartbeat()
+
+
+def analyze_session(ctx: Context, session_id: int) -> dict[str, Any]:
+    started = time.monotonic()
+    store = ctx.store
+    session = store.get_session(session_id)
+    if session is None:
+        raise ValueError(f"session {session_id} not found")
+    folder = ctx.session_root / session.folder
+    tracks = store.get_tracks(session_id)
+
+    # 1. peaks + loudness, one decode per track
+    features: dict[int, TrackFeatures] = {}
+    missing: list[str] = []
+    for track in tracks:
+        ctx.checkpoint()
+        path = folder / track.file
+        if not path.is_file():
+            # A data problem a retry won't fix: carry on with the other tracks
+            # and say so in the analysis-run row.
+            log.warning("session %d: track file missing: %s", session_id, path)
+            missing.append(track.file)
+            continue
+        t0 = time.monotonic()
+        f = analyse_track(path, should_stop=ctx.should_stop)
+        features[track.id] = f
+        for kind, peaks in f.peaks.items():
+            store.upsert_analysis(
+                session_id=session_id, track_id=track.id, region_id=None, kind=kind, version=PEAKS_VERSION,
+                data={"sampleRate": peaks.sample_rate, "samplesPerPixel": peaks.samples_per_pixel,
+                      "length": peaks.length},
+                blob=encode_dat(peaks),
+            )
+        log.info("session %d: track %s (%.0f s audio) analysed in %.1f s",
+                 session_id, track.file, f.duration, time.monotonic() - t0)
+
+    # 2. segmentation
+    ctx.checkpoint()
+    analysed = [t for t in tracks if t.id in features]
+    weights = seg.track_weights([t.name for t in analysed], ctx.segment_params.drum_weight)
+    levels = seg.combine_levels([features[t.id].rms for t in analysed], weights)
+    params = ctx.segment_params
+    if params.frame_seconds != FRAME_SECONDS:
+        raise ValueError("segment params frame_seconds must match the feature frame")
+    spans = seg.segment(levels, store.get_markers(session_id), params)
+    regions = store.replace_auto_regions(session_id, spans)
+    log.info("session %d: %d song spans found, %d new auto regions", session_id, len(spans), len(regions))
+
+    # 3. tempo per new region, on the drums if we know which tracks they are
+    drums = [t for t in analysed if seg.is_drum_track(t.name)]
+    tempo_paths = [folder / t.file for t in (drums or analysed)]
+    for region in regions:
+        ctx.checkpoint()
+        t = tempo_mod.region_tempo(tempo_paths, region.start, region.end,
+                                   max_seconds=ctx.tempo_max_seconds, should_stop=ctx.should_stop)
+        store.upsert_analysis(
+            session_id=session_id, track_id=None, region_id=region.id, kind="tempo", version=TEMPO_VERSION,
+            data={"bpm": t.bpm, "beats": t.beats, "algorithm": tempo_mod.ALGORITHM},
+        )
+
+    # 4. done marker
+    summary: dict[str, Any] = {
+        "version": RUN_VERSION,
+        "regions": len(regions),
+        "tracks": len(analysed),
+        "seconds": round(time.monotonic() - started, 1),
+    }
+    if missing:
+        summary["missing"] = missing
+    store.upsert_analysis(session_id=session_id, track_id=None, region_id=None,
+                          kind="analysis-run", version=RUN_VERSION, data=summary)
+    return summary
+
+
+def handle_analyze_session(ctx: Context, job: Job) -> dict[str, Any]:
+    session_id = job.payload.get("sessionId")
+    if not isinstance(session_id, int):
+        raise ValueError(f"bad payload {job.payload!r}: want {{\"sessionId\": int}}")
+    return analyze_session(ctx, session_id)
+
+
+Handler = Callable[[Context, Job], dict[str, Any]]
+
+# job type -> handler. The worker claims only these types.
+HANDLERS: dict[str, Handler] = {
+    "analyze-session": handle_analyze_session,
+}
