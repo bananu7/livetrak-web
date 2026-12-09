@@ -109,13 +109,17 @@ export function Player(props: PlayerProps) {
                     </div>
                     <Transport audioSystem={props.audioSystem} />
                     <div className="markerList" style={{flexGrow: 1}}>
-                        <ul>
-                            {markers.map(m =>
-                                <li key={m} onClick={() => setProjectTime(m)}>
-                                    <div className="dot"/>{formatProjectTime(m)}
-                                </li>
-                            )}
-                        </ul>
+                        {/* The ul's background draws the line linking the marker dots,
+                            so skip it entirely when there's nothing to link. */}
+                        {markers.length > 0 &&
+                            <ul>
+                                {markers.map(m =>
+                                    <li key={m} onClick={() => setProjectTime(m)}>
+                                        <div className="dot"/>{formatProjectTime(m)}
+                                    </li>
+                                )}
+                            </ul>
+                        }
                     </div>
                 </div>
             </div>
