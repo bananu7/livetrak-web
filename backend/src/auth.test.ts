@@ -116,6 +116,16 @@ describe('auth hardening', () => {
         expect((await signIn(PASSWORD, { 'x-forwarded-for': '198.51.100.20' })).status).toBe(200);
     });
 
+    it('rate limits username sign-in the same way', async () => {
+        const headers = { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': '203.0.113.8' };
+        const attempt = () => app.request(`${BASE}/api/auth/sign-in/username`, {
+            method: 'POST', headers, body: JSON.stringify({ username: 'nobody', password: 'wrong password!!' }),
+        });
+        for (let i = 0; i < SIGN_IN_LIMIT.max; i++)
+            expect((await attempt()).status).toBe(401);
+        expect((await attempt()).status).toBe(429);
+    });
+
     it('refuses cross-origin sign-in', async () => {
         const ip = { 'x-forwarded-for': '198.51.100.30' };
         const fetchFromEvil = await signIn(PASSWORD, { ...ip, origin: 'https://evil.example' });

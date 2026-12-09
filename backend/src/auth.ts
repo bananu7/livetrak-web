@@ -1,10 +1,11 @@
-// Better Auth setup: email + password, no public sign-up, roles via the admin plugin.
+// Better Auth setup: username (or email) + password, no public sign-up, roles via the admin plugin.
 // The site is on the open internet, so sign-in is rate limited, cookies are
 // locked down and cross-origin POSTs are refused.
 
 import { betterAuth } from 'better-auth';
 import { admin } from 'better-auth/plugins/admin';
 import { adminAc, userAc } from 'better-auth/plugins/admin/access';
+import { username } from 'better-auth/plugins/username';
 import type { Kysely } from 'kysely';
 import type { Database } from './db/schema.js';
 
@@ -36,6 +37,13 @@ const DAY = 60 * 60 * 24;
 // Sign-in attempts per client IP per minute. Small enough to make guessing a
 // 12+ character password hopeless, large enough for a few typos.
 export const SIGN_IN_LIMIT = { window: 60, max: 5 };
+
+// Usernames: letters, digits and underscores (the plugin's default check),
+// stored lowercase.
+export const USERNAME_LENGTH = { min: 2, max: 30 };
+// Placeholder emails are <username>@ this. `.invalid` is reserved (RFC 2606):
+// it can never be a real address, so nothing can ever be mailed to it.
+export const USERNAME_EMAIL_DOMAIN = 'users.livetrak.invalid';
 
 export function createAuth(db: Kysely<Database>, opts: AuthOptions) {
     const origin = new URL(opts.baseURL).origin;
@@ -94,6 +102,16 @@ export function createAuth(db: Kysely<Database>, opts: AuthOptions) {
                 roles,
                 defaultRole: 'listener',
                 adminRoles: ['admin'],
+            }),
+            // Band members sign in with a username (POST /api/auth/sign-in/username,
+            // rate limited by the /sign-in/* rule). Accounts still have an email,
+            // a placeholder Better Auth requires; see USERNAME_EMAIL_DOMAIN.
+            // `name` is the display name, so no separate displayUsername.
+            username({
+                minUsernameLength: USERNAME_LENGTH.min,
+                maxUsernameLength: USERNAME_LENGTH.max,
+                displayUsername: false,
+                immutableUsername: true,
             }),
         ],
     });

@@ -7,7 +7,7 @@ import type { Database } from './schema.js';
 // Every table and column of the Kysely types, in database (snake_case) form.
 // Keep in step with schema.ts.
 const EXPECTED: Record<string, string[]> = {
-    users: ['id', 'name', 'email', 'email_verified', 'image', 'role', 'banned', 'ban_reason', 'ban_expires', 'created_at', 'updated_at'],
+    users: ['id', 'name', 'email', 'email_verified', 'image', 'role', 'banned', 'ban_reason', 'ban_expires', 'created_at', 'updated_at', 'username'],
     auth_sessions: ['id', 'user_id', 'token', 'expires_at', 'ip_address', 'user_agent', 'impersonated_by', 'created_at', 'updated_at'],
     auth_accounts: ['id', 'user_id', 'account_id', 'provider_id', 'access_token', 'refresh_token', 'id_token', 'access_token_expires_at', 'refresh_token_expires_at', 'scope', 'password', 'created_at', 'updated_at'],
     auth_verifications: ['id', 'identifier', 'value', 'expires_at', 'created_at', 'updated_at'],
@@ -41,9 +41,10 @@ describe('migrations', () => {
     it('apply from scratch, are idempotent, and revert cleanly', async () => {
         const db = await createUnmigratedTestDb();
         try {
-            const all = ['applied 0001_initial', 'applied 0002_uploads', 'applied 0003_mix_snapshots'];
+            const all = ['applied 0001_initial', 'applied 0002_uploads', 'applied 0003_mix_snapshots', 'applied 0004_usernames'];
             expect(await migrateToLatest(db)).toEqual(all);
             expect(await migrateToLatest(db)).toEqual([]);
+            expect(await migrateDown(db)).toEqual(['reverted 0004_usernames']);
             expect(await migrateDown(db)).toEqual(['reverted 0003_mix_snapshots']);
             expect(await migrateDown(db)).toEqual(['reverted 0002_uploads']);
             expect(await migrateDown(db)).toEqual(['reverted 0001_initial']);
