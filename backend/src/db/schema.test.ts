@@ -21,6 +21,8 @@ const EXPECTED: Record<string, string[]> = {
     analysis: ['id', 'session_id', 'track_id', 'region_id', 'kind', 'version', 'data', 'blob', 'created_at'],
     embeddings: ['id', 'region_id', 'model', 'window_start_seconds', 'window_end_seconds', 'embedding', 'created_at'],
     jobs: ['id', 'type', 'payload', 'status', 'priority', 'attempts', 'max_attempts', 'run_after', 'dedupe_key', 'locked_by', 'locked_at', 'last_error', 'created_at', 'updated_at', 'finished_at'],
+    uploads: ['id', 'folder', 'created_by', 'status', 'session_id', 'created_at', 'updated_at', 'finished_at'],
+    upload_files: ['id', 'upload_id', 'name', 'size', 'received', 'updated_at'],
 };
 
 async function columns(db: Kysely<Database>): Promise<Record<string, string[]>> {
@@ -39,11 +41,13 @@ describe('migrations', () => {
     it('apply from scratch, are idempotent, and revert cleanly', async () => {
         const db = await createUnmigratedTestDb();
         try {
-            expect(await migrateToLatest(db)).toEqual(['applied 0001_initial']);
+            const all = ['applied 0001_initial', 'applied 0002_uploads'];
+            expect(await migrateToLatest(db)).toEqual(all);
             expect(await migrateToLatest(db)).toEqual([]);
+            expect(await migrateDown(db)).toEqual(['reverted 0002_uploads']);
             expect(await migrateDown(db)).toEqual(['reverted 0001_initial']);
             expect(await columns(db)).toEqual({});
-            expect(await migrateToLatest(db)).toEqual(['applied 0001_initial']);
+            expect(await migrateToLatest(db)).toEqual(all);
         } finally {
             await db.destroy();
         }

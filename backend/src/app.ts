@@ -1,16 +1,20 @@
 import { Hono } from 'hono';
-import { type Kysely, sql } from 'kysely';
-import type { Auth } from './auth.js';
-import type { Database } from './db/schema.js';
+import { sql } from 'kysely';
+import { type AppDeps, type AppEnv, type RouteModule, sessionMiddleware } from './http.js';
+import { meRoutes } from './routes/me.js';
+import { sessionRoutes } from './routes/sessions.js';
+import { uploadRoutes } from './routes/uploads.js';
 
-export type AppDeps = {
-    db: Kysely<Database>,
-    auth: Auth,
-};
+// Route modules, one per area. Each registers its own paths under /api.
+const routes: RouteModule[] = [
+    meRoutes,
+    sessionRoutes,
+    uploadRoutes,
+];
 
-// The HTTP app. Phase 2 sub-tasks add their routes here (sessions, streaming, upload, edits).
-export function createApp({ db, auth }: AppDeps) {
-    const app = new Hono();
+export function createApp(deps: AppDeps) {
+    const { db, auth } = deps;
+    const app = new Hono<AppEnv>();
 
     // liveness/readiness: the process is up and the database answers
     app.get('/healthz', async c => {
@@ -23,6 +27,10 @@ export function createApp({ db, auth }: AppDeps) {
     });
 
     app.on(['GET', 'POST'], '/api/auth/*', c => auth.handler(c.req.raw));
+
+    app.use('/api/*', sessionMiddleware(auth));
+    for (const register of routes)
+        register(app, deps);
 
     return app;
 }
