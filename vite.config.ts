@@ -1,5 +1,7 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { configDefaults } from 'vitest/config'
 import { readFileSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 
@@ -25,6 +27,10 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   server: {port: 5174},
+  test: {
+    // backend/ is its own package with its own dependencies and test run
+    exclude: [...configDefaults.exclude, 'backend/**'],
+  },
   define: {
     __APP_VERSION__: JSON.stringify(`${version} (${gitSha()})`),
   },

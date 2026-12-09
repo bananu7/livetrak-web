@@ -1,0 +1,220 @@
+// Kysely types for the tables created in migrations/. Columns are camelCase
+// here; the CamelCasePlugin maps them to the snake_case names in the database.
+// Keep in step with the migrations: src/db/schema.test.ts checks every table
+// and column listed here exists.
+
+import type { ColumnType, Generated, Insertable, Selectable, Updateable } from 'kysely';
+
+// Set by the database on insert; never written by the app afterwards.
+type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
+// Defaults on insert; the app sets it on every update.
+type UpdatedAt = ColumnType<Date, Date | string | undefined, Date | string>;
+type Timestamp = ColumnType<Date, Date | string, Date | string>;
+
+export type Role = 'admin' | 'editor' | 'listener';
+export const ROLES: readonly Role[] = ['admin', 'editor', 'listener'];
+
+// --- auth (Better Auth owns writes to these) ---
+
+export interface UsersTable {
+    id: string;
+    name: string;
+    email: string;
+    emailVerified: Generated<boolean>;
+    image: string | null;
+    role: Generated<Role>;
+    banned: Generated<boolean | null>;
+    banReason: string | null;
+    banExpires: Timestamp | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export interface AuthSessionsTable {
+    id: string;
+    userId: string;
+    token: string;
+    expiresAt: Timestamp;
+    ipAddress: string | null;
+    userAgent: string | null;
+    impersonatedBy: string | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export interface AuthAccountsTable {
+    id: string;
+    userId: string;
+    accountId: string;
+    providerId: string;
+    accessToken: string | null;
+    refreshToken: string | null;
+    idToken: string | null;
+    accessTokenExpiresAt: Timestamp | null;
+    refreshTokenExpiresAt: Timestamp | null;
+    scope: string | null;
+    password: string | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export interface AuthVerificationsTable {
+    id: string;
+    identifier: string;
+    value: string;
+    expiresAt: Timestamp;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+// --- rehearsal data ---
+
+export interface SessionsTable {
+    id: Generated<number>;
+    folder: string;
+    recordedAt: Timestamp | null;
+    title: string | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export interface TracksTable {
+    id: Generated<number>;
+    sessionId: number;
+    file: string;
+    channel: number | null;
+    channelCount: Generated<1 | 2>;
+    name: string;
+    position: number | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export interface MarkersTable {
+    id: Generated<number>;
+    sessionId: number;
+    markerIndex: number;
+    positionSeconds: number;
+    label: string | null;
+}
+
+export interface SongsTable {
+    id: Generated<number>;
+    title: string;
+    notes: string | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export type RegionSource = 'auto' | 'manual';
+
+export interface RegionsTable {
+    id: Generated<number>;
+    sessionId: number;
+    startSeconds: number;
+    endSeconds: number;
+    songId: number | null;
+    source: RegionSource;
+    confidence: number | null;
+    confirmedBy: string | null;
+    confirmedAt: Timestamp | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export interface NotesTable {
+    id: Generated<number>;
+    sessionId: number;
+    regionId: number | null;
+    atSeconds: number | null;
+    authorId: string | null;
+    body: string;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export interface MixesTable {
+    id: Generated<number>;
+    sessionId: number;
+    name: string;
+    authorId: string | null;
+    songId: number | null;
+    regionId: number | null;
+    // shape depends on dataVersion; validated by the API layer
+    data: ColumnType<unknown, string, string>;
+    dataVersion: Generated<number>;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+}
+
+export interface AnalysisTable {
+    id: Generated<number>;
+    sessionId: number;
+    trackId: number | null;
+    regionId: number | null;
+    kind: string;
+    version: Generated<number>;
+    data: ColumnType<unknown, string | null, string | null>;
+    blob: Uint8Array | null;
+    createdAt: CreatedAt;
+}
+
+export interface EmbeddingsTable {
+    id: Generated<number>;
+    regionId: number;
+    model: string;
+    windowStartSeconds: number;
+    windowEndSeconds: number;
+    // pgvector text form, e.g. '[0.1,0.2,...]'
+    embedding: string;
+    createdAt: CreatedAt;
+}
+
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
+
+export interface JobsTable {
+    id: Generated<number>;
+    type: string;
+    payload: ColumnType<unknown, string | undefined, string>;
+    status: Generated<JobStatus>;
+    priority: Generated<number>;
+    attempts: Generated<number>;
+    maxAttempts: Generated<number>;
+    runAfter: ColumnType<Date, Date | string | undefined, Date | string>;
+    dedupeKey: string | null;
+    lockedBy: string | null;
+    lockedAt: Timestamp | null;
+    lastError: string | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+    finishedAt: Timestamp | null;
+}
+
+export interface Database {
+    users: UsersTable;
+    authSessions: AuthSessionsTable;
+    authAccounts: AuthAccountsTable;
+    authVerifications: AuthVerificationsTable;
+    sessions: SessionsTable;
+    tracks: TracksTable;
+    markers: MarkersTable;
+    songs: SongsTable;
+    regions: RegionsTable;
+    notes: NotesTable;
+    mixes: MixesTable;
+    analysis: AnalysisTable;
+    embeddings: EmbeddingsTable;
+    jobs: JobsTable;
+}
+
+export type Session = Selectable<SessionsTable>;
+export type NewSession = Insertable<SessionsTable>;
+export type Track = Selectable<TracksTable>;
+export type NewTrack = Insertable<TracksTable>;
+export type TrackUpdate = Updateable<TracksTable>;
+export type Marker = Selectable<MarkersTable>;
+export type Song = Selectable<SongsTable>;
+export type Region = Selectable<RegionsTable>;
+export type Note = Selectable<NotesTable>;
+export type Mix = Selectable<MixesTable>;
+export type Job = Selectable<JobsTable>;

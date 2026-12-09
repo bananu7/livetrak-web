@@ -1,0 +1,29 @@
+import { serve } from '@hono/node-server';
+import { createApp } from './app.js';
+import { createAuth } from './auth.js';
+import { loadConfig } from './config.js';
+import { createDb } from './db/connect.js';
+import { migrateToLatest } from './db/migrate.js';
+
+const config = loadConfig();
+const db = createDb(config.databaseUrl);
+
+if (config.migrateOnStart) {
+    for (const line of await migrateToLatest(db))
+        console.log(line);
+}
+
+const auth = createAuth(db, { secret: config.authSecret, baseURL: config.publicUrl });
+const app = createApp({ db, auth });
+
+const server = serve({ fetch: app.fetch, port: config.port }, info => {
+    console.log(`listening on :${info.port}`);
+});
+
+function shutdown() {
+    server.close(() => {
+        db.destroy().finally(() => process.exit(0));
+    });
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
