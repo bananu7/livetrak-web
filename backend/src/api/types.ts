@@ -180,3 +180,18 @@ export type SaveAsTemplate = { name: string };
 export type ApplyTemplate = { templateId: number, name?: string, atSeconds?: number | null };
 // channel keys that had no counterpart (no track with that name/file)
 export type WithUnmatched<T> = T & { unmatched: string[] };
+
+// POST /api/uploads, GET /api/uploads/:id; GET /api/uploads -> UploadBatch[]
+// (the user's open batches). Sizes are bytes; `received` is what's on disk.
+export type UploadFileProgress = { id: number, name: string, size: number, received: number, uploadUrl: string };
+export type UploadBatch = {
+    id: number,
+    folder: string,
+    status: 'open' | 'finished' | 'aborted',
+    sessionId: number | null,
+    createdAt: string,
+    updatedAt: string,
+    files: UploadFileProgress[],
+};
+// POST /api/uploads body
+export type UploadDeclaration = { folder: string, files: { name: string, size: number }[] };

@@ -1,27 +1,34 @@
 import { useState, useEffect, useCallback } from 'react'
 import './App.css'
 
-import { Me, getMe, signOut } from './api'
+import { Me, getMe, hasRole, signOut } from './api'
 import { Login } from './components/Login.tsx'
 import { SessionList } from './components/SessionList.tsx'
 import { Player } from './components/Player.tsx'
+import { Upload } from './components/Upload.tsx'
 import { AudioSystem } from './audio'
 
 // TODO sound was created twice in debug mode, prolly need to clean up?
 let audioSystem : AudioSystem|null = null;
 
-// The open session lives in the URL hash (#/session/12), so reloading or
+// The page lives in the URL hash (#/session/12, #/upload), so reloading or
 // sharing a link keeps it and the browser's back button returns to the list.
-function sessionFromHash(): number | null {
+type Route = { kind: 'list' } | { kind: 'session', id: number } | { kind: 'upload' };
+
+function routeFromHash(): Route {
     const m = /^#\/session\/(\d+)$/.exec(window.location.hash);
-    return m ? Number(m[1]) : null;
+    if (m)
+        return { kind: 'session', id: Number(m[1]) };
+    if (window.location.hash === '#/upload')
+        return { kind: 'upload' };
+    return { kind: 'list' };
 }
 
 function App() {
     // undefined while asking the backend, null when signed out
     const [me, setMe] = useState<Me|null|undefined>(undefined);
     const [error, setError] = useState<string|null>(null);
-    const [sessionId, setSessionId] = useState<number|null>(sessionFromHash);
+    const [route, setRoute] = useState<Route>(routeFromHash);
 
     const loadMe = useCallback(() => {
         setError(null);
@@ -37,7 +44,7 @@ function App() {
     }, [loadMe]);
 
     useEffect(() => {
-        const onHash = () => setSessionId(sessionFromHash());
+        const onHash = () => setRoute(routeFromHash());
         window.addEventListener('hashchange', onHash);
         return () => window.removeEventListener('hashchange', onHash);
     }, []);
@@ -55,9 +62,9 @@ function App() {
     };
 
     useEffect(() => {
-        if (!sessionId)
-            document.title = 'livetrak-web';
-    }, [sessionId]);
+        if (route.kind !== 'session')
+            document.title = route.kind === 'upload' ? 'Upload - livetrak-web' : 'livetrak-web';
+    }, [route]);
 
     if (error) {
         return (
@@ -77,13 +84,23 @@ function App() {
     if (!audioSystem)
         return <span>Creating audio system...</span>;
 
-    if (sessionId === null) {
+    if (route.kind === 'upload' && hasRole(me, 'editor')) {
+        return (
+            <div>
+                <p><a href="#/">◀ Sessions</a></p>
+                <Upload onDone={pickSession} />
+            </div>
+        );
+    }
+
+    if (route.kind !== 'session') {
         return (
             <div>
                 <h1>livetrak-web</h1>
                 <p className="account">
                     Signed in as <strong>{me.name}</strong> · <button className="link" onClick={logOut}>Sign out</button>
                 </p>
+                {hasRole(me, 'editor') && <p><a href="#/upload">Upload a session</a></p>}
                 <h2>Pick a session:</h2>
                 <SessionList pickSession={pickSession} />
                 <span>Made with ❤️ by <a href="https://github.com/bananu7/livetrak-web">@bananu7</a></span>
@@ -92,7 +109,7 @@ function App() {
         );
     }
 
-    return (<Player key={sessionId} me={me} audioSystem={audioSystem} sessionId={sessionId} />);
+    return (<Player key={route.id} me={me} audioSystem={audioSystem} sessionId={route.id} />);
 }
 
 export default App;

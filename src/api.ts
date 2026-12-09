@@ -2,7 +2,9 @@
 // /api, so the session cookie goes along with every request (and with the
 // <audio> elements' requests). Response types are shared with the backend.
 
-import type { SessionDetail, SessionSummary, SessionTrack, TrackListPut } from '../backend/src/api/types';
+import type {
+    SessionDetail, SessionSummary, SessionTrack, TrackListPut, UploadBatch, UploadDeclaration,
+} from '../backend/src/api/types';
 
 export type Role = 'listener' | 'editor' | 'admin';
 
@@ -91,6 +93,25 @@ export function getSession(id: number): Promise<SessionDetail> {
 
 export function saveTracks(sessionId: number, body: TrackListPut): Promise<SessionTrack[]> {
     return request(`/api/sessions/${sessionId}/tracks`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+// --- uploads (editors) ------------------------------------------------------
+
+// the signed-in user's open upload batches, to resume after a reload
+export function listUploads(): Promise<UploadBatch[]> {
+    return request('/api/uploads');
+}
+
+export function declareUpload(body: UploadDeclaration): Promise<UploadBatch> {
+    return request('/api/uploads', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function finishUpload(id: number): Promise<{ sessionId: number }> {
+    return request(`/api/uploads/${id}/finish`, { method: 'POST', body: '{}' });
+}
+
+export function abortUpload(id: number): Promise<void> {
+    return request(`/api/uploads/${id}`, { method: 'DELETE' });
 }
 
 // URL of a file in the session folder (audio, peaks); usable as <audio src>.
