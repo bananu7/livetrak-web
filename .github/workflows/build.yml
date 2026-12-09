@@ -30,8 +30,34 @@ jobs:
     - name: Type-check peaks worker
       run: npm run server:typecheck
 
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+        cache-dependency-path: backend/package-lock.json
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Type-check
+      run: npm run typecheck
+
+    - name: Run tests
+      run: npm test
+
+    - name: Build
+      run: npm run build
+
   docker:
-    # Builds both images without pushing, so a broken image build shows up
+    # Builds the images without pushing, so a broken image build shows up
     # on the PR instead of when a release tag is pushed.
     runs-on: ubuntu-latest
     steps:
@@ -50,4 +76,10 @@ jobs:
       with:
         context: ./
         file: ./server/Dockerfile
+        push: false
+
+    - name: Build backend image
+      uses: docker/build-push-action@v6
+      with:
+        context: ./backend
         push: false

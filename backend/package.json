@@ -1,0 +1,32 @@
+{
+  "name": "livetrak-backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "migrate": "node dist/cli/migrate.js",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "better-auth": "1.7.28",
+    "hono": "4.13.22",
+    "kysely": "0.29.9",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.17",
+    "@electric-sql/pglite-pgvector": "0.0.18",
+    "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "kysely-pglite-dialect": "1.4.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,9 @@
+import type { Migration } from 'kysely/migration';
+import * as m0001 from './0001_initial.js';
+
+// Listed explicitly (not read from the directory) so the compiled output needs
+// no file-system lookups. Names sort in apply order; never rename or edit a
+// migration once it has run in the cluster — add a new one.
+export const migrations: Record<string, Migration> = {
+    '0001_initial': m0001,
+};
