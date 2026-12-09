@@ -18,7 +18,7 @@ describe('auth on the migrated schema', () => {
     beforeAll(async () => {
         db = await createTestDb();
         auth = createAuth(db, { secret: 'x'.repeat(32), baseURL: BASE });
-        app = createApp({ db, auth });
+        app = createApp({ db, auth, sessionRoot: '/nonexistent/BAIT', uploadDir: '/nonexistent/uploads' });
     });
     afterAll(async () => { await db.destroy(); });
 

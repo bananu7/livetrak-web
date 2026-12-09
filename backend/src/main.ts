@@ -14,7 +14,7 @@ if (config.migrateOnStart) {
 }
 
 const auth = createAuth(db, { secret: config.authSecret, baseURL: config.publicUrl });
-const app = createApp({ db, auth });
+const app = createApp({ db, auth, sessionRoot: config.sessionRoot, uploadDir: config.uploadDir });
 
 const server = serve({ fetch: app.fetch, port: config.port }, info => {
     console.log(`listening on :${info.port}`);

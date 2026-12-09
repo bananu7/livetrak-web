@@ -27,6 +27,7 @@ lockfile).
 |---|---|
 | `DATABASE_URL` | e.g. `postgres://livetrak:…@postgres.postgres.svc.cluster.local:5432/livetrak` |
 | `SESSION_ROOT` | directory holding the session folders, i.e. `BAIT/` on the volume |
+| `UPLOAD_DIR` | staging directory for uploads, on the same volume as `SESSION_ROOT` (e.g. `/data/.livetrak-uploads`) |
 | `AUTH_SECRET` | at least 32 random characters; signs session cookies |
 | `PUBLIC_URL` | the site's public `https://` URL |
 | `PORT` | default 8080 |
