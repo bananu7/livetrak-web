@@ -73,39 +73,56 @@ export class AudioSystem {
         this.masterGainNode.connect(this.masterMuteNode);
         this.masterMuteNode.connect(this.audioContext.destination);
 
-        const fxAnalyser = this.createAnalyser('FX');
-        const masterAnalyser = this.createAnalyser('MASTER');
-        this.masterMuteNode.connect(masterAnalyser);
-        this.fxMasterMuteNode.connect(fxAnalyser);
+        const fxMeter = this.createMeter('FX', false);
+        const masterMeter = this.createMeter('MASTER', true);
+        this.masterMuteNode.connect(masterMeter.input);
+        this.fxMasterMuteNode.connect(fxMeter.input);
     }
 
-    private createAnalyser(name: string) {
-        const analyser = this.audioContext.createAnalyser();
+    // A level meter driving the bar(s) rendered by <Meter name={name} stereo={stereo}/>.
+    // Stereo splits the signal so each side gets its own analyser; mono uses one analyser,
+    // which downmixes whatever it's given.
+    private createMeter(name: string, stereo: boolean): { input: AudioNode, nodes: AudioNode[], stop: () => void } {
+        const bars = stereo
+            ? [{ id: `meter-${name}-L`, analyser: this.audioContext.createAnalyser() },
+               { id: `meter-${name}-R`, analyser: this.audioContext.createAnalyser() }]
+            : [{ id: `meter-${name}`, analyser: this.audioContext.createAnalyser() }];
 
-        /* measurement node */
-        const bufferLength = analyser.frequencyBinCount;
-        const dataArray = new Uint8Array(bufferLength);
-        function calculateVolume() {
-            analyser.getByteFrequencyData(dataArray)
-
-            let sum = 0;
-            for (const amplitude of dataArray) {
-              sum += amplitude * amplitude
-            }
-
-            const volume = Math.sqrt(sum / dataArray.length)
-
-            const meter = document.getElementById(`meter-${name}`);
-            if (meter)
-                meter.style.height = `${volume}%`;
-            requestAnimationFrame(calculateVolume)
+        let input: AudioNode = bars[0].analyser;
+        const nodes: AudioNode[] = bars.map(b => b.analyser);
+        if (stereo) {
+            const splitter = this.audioContext.createChannelSplitter(2);
+            bars.forEach((b, i) => splitter.connect(b.analyser, i));
+            input = splitter;
+            nodes.push(splitter);
         }
+
+        const dataArray = new Uint8Array(bars[0].analyser.frequencyBinCount);
+        let frame = 0;
+        const calculateVolume = () => {
+            for (const { id, analyser } of bars) {
+                analyser.getByteFrequencyData(dataArray);
+
+                let sum = 0;
+                for (const amplitude of dataArray) {
+                    sum += amplitude * amplitude;
+                }
+
+                const volume = Math.sqrt(sum / dataArray.length);
+
+                const meter = document.getElementById(id);
+                if (meter)
+                    meter.style.height = `${volume}%`;
+            }
+            frame = requestAnimationFrame(calculateVolume);
+        };
         calculateVolume();
 
-        return analyser;
+        return { input, nodes, stop: () => cancelAnimationFrame(frame) };
     }
 
-    makeAudio (elem: HTMLAudioElement, name: string): [ChannelController, Deleter] {
+    // stereo: the source is a stereo pair (e.g. TRACK09_10) and gets a two-bar meter.
+    makeAudio (elem: HTMLAudioElement, name: string, stereo = false): [ChannelController, Deleter] {
         console.log(`[audio] Making audio ${name}`);
         const deleteTimingsrc = setTimingsrc(elem, this.timingObject);
         
@@ -140,7 +157,7 @@ export class AudioSystem {
         const fxGainNode = this.audioContext.createGain();
         const muteNode = this.audioContext.createGain();
         const soloNode = this.audioContext.createGain();
-        const analyser = this.createAnalyser(name);
+        const meter = this.createMeter(name, stereo);
 
         gainNode.gain.value = 1.0;
         fxGainNode.gain.value = 0.0;
@@ -148,7 +165,7 @@ export class AudioSystem {
         node.connect(gainNode);
         gainNode.connect(muteNode);
         muteNode.connect(soloNode);
-        muteNode.connect(analyser); // PFL
+        muteNode.connect(meter.input); // PFL
         soloNode.connect(fxGainNode);
         fxGainNode.connect(this.fxMasterGainNode);
 
@@ -158,10 +175,10 @@ export class AudioSystem {
         this.soloNodes.set(channelId, soloNode);
         this.updateSoloGains();
 
-        // TODO analyser cleanup
         const deleter = () => {
             console.log(`[audio] Deleting audio ${name}`);
-            const nodes = [node, gainNode, muteNode, soloNode, analyser, fxGainNode, ...eqNodes];
+            meter.stop();
+            const nodes = [node, gainNode, muteNode, soloNode, fxGainNode, ...meter.nodes, ...eqNodes];
             nodes.forEach(n => n.disconnect());
             this.soloNodes.delete(channelId);
             this.soloedChannels.delete(channelId);

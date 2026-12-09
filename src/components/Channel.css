@@ -99,12 +99,20 @@
 
 .channel .meterWrapper {
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 2px;
   padding: 2px;
   background-color: #222;
   border-radius: 3px;
   height: 100%;
+}
+
+/* One bar per meter channel (two for stereo); height is driven by AudioSystem. */
+.channel .meterBar {
+  width: 5px;
+  background-color: lime;
+  box-shadow: 0px 0px 10px lime;
 }
 
 /* For all soft-looking buttons */

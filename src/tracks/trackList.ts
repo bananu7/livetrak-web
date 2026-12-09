@@ -50,6 +50,12 @@ function trackNumber(file: string): number {
     return m ? parseInt(m[1], 10) : Number.MAX_SAFE_INTEGER;
 }
 
+// The L-12 records its stereo channels (9/10, 11/12) as one stereo file, TRACK09_10 etc.
+export function isStereoTrackFile(file: string): boolean {
+    const m = TRACK_FILE.exec(file);
+    return !!m && m[2] !== undefined;
+}
+
 // "TRACK01.m4a" -> "1", "TRACK09_10.m4a" -> "9/10"; anything else -> base name.
 export function defaultTrackName(file: string): string {
     const m = TRACK_FILE.exec(file);
