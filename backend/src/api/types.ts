@@ -31,6 +31,9 @@ export type SessionTrack = {
     position: number | null,
     // position === null; such tracks come last in the list
     hidden: boolean,
+    // waveform peaks computed by the analysis worker are available from
+    // /api/sessions/:id/tracks/:trackId/peaks/overview (and /full)
+    hasPeaks: boolean,
 };
 
 export type SessionMarker = {

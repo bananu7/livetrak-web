@@ -122,7 +122,7 @@ describe('session read API', () => {
                 ['TRACK09_10.m4a', 1, false, 2],
                 ['TRACK05.m4a', null, true, 1],
             ]);
-            expect(s.tracks[0]).toEqual({ id: expect.any(Number), file: 'TRACK01.m4a', channel: 1, channelCount: 1, name: 'OHL', position: 0, hidden: false });
+            expect(s.tracks[0]).toEqual({ id: expect.any(Number), file: 'TRACK01.m4a', channel: 1, channelCount: 1, name: 'OHL', position: 0, hidden: false, hasPeaks: false });
             expect(s.markers.map(m => [m.markerIndex, m.positionSeconds, m.label])).toEqual([[0, 12, 'start'], [1, 90.5, null]]);
             expect(s.regions.map(r => [r.startSeconds, r.songTitle, r.source])).toEqual([
                 [10, 'Alpha', 'manual'], [300, 'Zebra', 'auto'], [500, null, 'auto'],
@@ -352,6 +352,33 @@ describe('session read API', () => {
                 expect((await file('TRACK01.m4a', {}, olderId)).status).toBe(404);
                 expect((await file('TRACK01.m4a', {}, missingId)).status).toBe(404);
             });
+        });
+    });
+    describe('worker peaks', () => {
+        it('serves peaks from the analysis table, with an ETag, and flags the track', async () => {
+            const track = await t.db.selectFrom('tracks').select('id').where('sessionId', '=', sessionId).where('file', '=', 'TRACK01.m4a').executeTakeFirstOrThrow();
+            const blob = Uint8Array.from([2, 0, 0, 0, 9, 9]);
+            await t.db.insertInto('analysis').values([
+                { sessionId, trackId: track.id, kind: 'peaks-overview', data: '{}', blob },
+                { sessionId, trackId: track.id, kind: 'peaks', data: '{}', blob: Uint8Array.from([7]) },
+            ]).execute();
+
+            const url = `/api/sessions/${sessionId}/tracks/${track.id}/peaks`;
+            const res = await t.request(`${url}/overview`, { as: 'listener' });
+            expect(res.status).toBe(200);
+            expect(res.headers.get('content-type')).toBe('application/octet-stream');
+            expect(new Uint8Array(await res.arrayBuffer())).toEqual(blob);
+            const etag = res.headers.get('etag')!;
+            expect((await t.request(`${url}/overview`, { as: 'listener', headers: { 'if-none-match': etag } })).status).toBe(304);
+            expect(new Uint8Array(await (await t.request(`${url}/full`, { as: 'listener' })).arrayBuffer())).toEqual(Uint8Array.from([7]));
+
+            const detail = await (await t.request(`/api/sessions/${sessionId}`, { as: 'listener' })).json() as SessionDetail;
+            expect(detail.tracks.map(tr => [tr.file, tr.hasPeaks])).toEqual([['TRACK01.m4a', true], ['TRACK09_10.m4a', false], ['TRACK05.m4a', false]]);
+
+            // wrong session, unknown resolution, signed out
+            expect((await t.request(`/api/sessions/${olderId}/tracks/${track.id}/peaks/overview`, { as: 'listener' })).status).toBe(404);
+            expect((await t.request(`${url}/huge`, { as: 'listener' })).status).toBe(400);
+            expect((await t.request(`${url}/overview`)).status).toBe(401);
         });
     });
 });

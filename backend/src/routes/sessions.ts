@@ -78,6 +78,9 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
         const [tracks, markers, regions, notes, mixes, folderPath] = await Promise.all([
             db.selectFrom('tracks')
                 .select(['id', 'file', 'channel', 'channelCount', 'name', 'position'])
+                .select(eb => eb.exists(eb.selectFrom('analysis').select('analysis.id')
+                    .whereRef('analysis.trackId', '=', 'tracks.id')
+                    .where('analysis.kind', '=', 'peaks-overview')).as('hasPeaks'))
                 .where('sessionId', '=', id)
                 .orderBy(sql`position asc nulls last`)
                 .orderBy('file')
@@ -127,7 +130,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
             folder: session.folder,
             recordedAt: iso(session.recordedAt),
             title: session.title,
-            tracks: tracks.map((t): SessionTrack => ({ ...t, hidden: t.position === null })),
+            tracks: tracks.map((t): SessionTrack => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null })),
             markers: markers satisfies SessionMarker[],
             regions: regions.map((r): SessionRegion => ({ ...r, confirmedAt: iso(r.confirmedAt) })),
             notes: notes.map((n): SessionNote => ({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt) })),
@@ -154,4 +157,31 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
             return c.json(notFound(), 404);
         return serveFile(c.req.raw, path, name);
     });
+
+    // Waveform peaks computed by the analysis worker (audiowaveform v2 .dat,
+    // 8-bit mono): `overview` (16384 samples per pixel) or `full` (1024).
+    app.get('/api/sessions/:id/tracks/:trackId/peaks/:resolution', requireRole('listener'), async c => {
+        const id = parseId(c.req.param('id'));
+        const trackId = parseId(c.req.param('trackId'));
+        const kind = PEAKS_KINDS[c.req.param('resolution')];
+        if (id === null || trackId === null || kind === undefined)
+            return c.json({ error: 'invalid request' } satisfies ApiError, 400);
+        const row = await db.selectFrom('analysis')
+            .innerJoin('tracks', 'tracks.id', 'analysis.trackId')
+            .select(['analysis.id', 'analysis.version', 'analysis.createdAt', 'analysis.blob'])
+            .where('tracks.sessionId', '=', id)
+            .where('analysis.trackId', '=', trackId)
+            .where('analysis.kind', '=', kind)
+            .executeTakeFirst();
+        if (!row?.blob)
+            return c.json(notFound(), 404);
+        // recomputing replaces the row's blob and created_at, which changes the tag
+        const etag = `"p${row.id}-${row.version}-${new Date(row.createdAt).getTime()}"`;
+        const headers = { etag, 'cache-control': 'private, no-cache' };
+        if (c.req.header('if-none-match') === etag)
+            return c.body(null, 304, headers);
+        return c.body(new Uint8Array(row.blob), 200, { ...headers, 'content-type': 'application/octet-stream' });
+    });
 };
+
+const PEAKS_KINDS: Record<string, string> = { overview: 'peaks-overview', full: 'peaks' };

@@ -43,6 +43,7 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET | `/api/sessions` | listener | `SessionSummary[]`, newest first (undated last): folder, title, track/region/note counts, song titles |
 | GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
+| GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
 
 ### Editing
 
@@ -206,6 +207,20 @@ Per folder (`YYMMDD_HHMMSS`; anything else, and folders without track files, is 
   otherwise default names in channel order.
 - Markers from `PRJDATA.ZDT` (sample positions at 44.1 kHz); a missing or
   unreadable file means no markers.
+
+## Analysis
+
+The analysis worker (`worker/`, Python) takes `analyze-session` jobs from the
+queue and writes peaks, auto song regions and tempo to the database. Uploads
+queue their session (priority 10). For the archive, or to redo sessions after
+the worker changes:
+
+```sh
+kubectl exec $B -- node dist/cli/analyze.js                 # every session not analysed yet (priority 0)
+kubectl exec $B -- node dist/cli/analyze.js --folder 261206_104345 --force   # redo one
+```
+
+A session counts as analysed once the worker wrote its `analysis-run` row.
 
 ## Uploads
 
