@@ -6,6 +6,8 @@ export type AudioProps = {
     audioSystem: AudioSystem,
     url: string,
     name: string,
+    // a stereo pair file (TRACK09_10 etc.): shows a two-bar meter
+    stereo?: boolean,
     // called with the track length once the audio metadata is loaded
     onDuration?: (seconds: number) => void,
 }
@@ -28,15 +30,15 @@ export function AudioChannel(props: AudioProps) {
         audioRef.current = htmlElement;
 
         if (htmlElement) {
-            const [ctrl, deleter] = props.audioSystem.makeAudio(htmlElement, props.name);
+            const [ctrl, deleter] = props.audioSystem.makeAudio(htmlElement, props.name, props.stereo);
             setController(ctrl);
             setStatus('ok');
             deleterRef.current = deleter;
         }
-    }, [props.audioSystem, props.url, props.name]);
+    }, [props.audioSystem, props.url, props.name, props.stereo]);
 
     const channel = controller
-        ? <Channel controller={controller} name={props.name} status={status}/>
+        ? <Channel controller={controller} name={props.name} status={status} stereo={props.stereo}/>
         : null;
 
     const setStatusOk = useCallback(() => { setStatus('ok'); }, []);

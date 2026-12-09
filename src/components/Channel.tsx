@@ -13,6 +13,7 @@ export type ChannelProps = {
     controller: ChannelController,
     name: string,
     status: AudioStatus,
+    stereo?: boolean,
 }
 
 export function Channel(props: ChannelProps) {
@@ -55,7 +56,7 @@ export function Channel(props: ChannelProps) {
             </div>
             <div style={{display: 'flex', marginLeft: '-10px'}}>
                 <Fader setValue={setVolume} value={volume} />
-                <Meter name={props.name} />
+                <Meter name={props.name} stereo={props.stereo} />
             </div>
             <span>{props.name}</span>
         </div>

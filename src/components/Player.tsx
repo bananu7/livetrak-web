@@ -14,7 +14,7 @@ import './Player.css'
 
 import { ZoomProjectData, binaryZdtToProjectData, zoomMarkerToTime, ProjectTimeSeconds } from '../zoom/zoom_l12.ts'
 import { TrackListEditor } from './TrackListEditor.tsx'
-import { TrackMeta, TrackRow, rowsForEditing } from '../tracks/trackList'
+import { TrackMeta, TrackRow, isStereoTrackFile, rowsForEditing } from '../tracks/trackList'
 import { TrackListSource, resolveTrackList } from '../tracks/resolveTrackList'
 import { Peaks, peaksDuration, sessionDuration } from '../peaks/peaks'
 import { loadOverviewPeaks } from '../peaks/loadPeaks'
@@ -185,6 +185,7 @@ export function Player(props: PlayerProps) {
         <AudioChannel
             audioSystem={props.audioSystem}
             name={t.name}
+            stereo={isStereoTrackFile(t.url)}
             url={makeUrl(props.folder, t.url, props.token)}
             key={t.url}
             onDuration={seconds => onTrackDuration(t.url, seconds)}

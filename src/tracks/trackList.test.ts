@@ -1,8 +1,21 @@
 import { describe, expect, test } from 'vitest';
 import {
-    defaultTrackName, findPreviousRehearsal, parseTrackList, proposeTrackList,
+    defaultTrackName, findPreviousRehearsal, isStereoTrackFile, parseTrackList, proposeTrackList,
     rowsForEditing, rowsToTrackList, toTracksJson, trackFiles,
 } from './trackList';
+
+describe('isStereoTrackFile', () => {
+    test('stereo pairs are stereo', () => {
+        expect(isStereoTrackFile('TRACK09_10.m4a')).toBe(true);
+        expect(isStereoTrackFile('TRACK11_12.WAV')).toBe(true);
+    });
+
+    test('single tracks and other files are not', () => {
+        expect(isStereoTrackFile('TRACK01.m4a')).toBe(false);
+        expect(isStereoTrackFile('TRACK09_10.peaks.dat')).toBe(false);
+        expect(isStereoTrackFile('mix.m4a')).toBe(false);
+    });
+});
 
 const CURRENT_FILES = [
     'PRJDATA.ZDT', 'TRACK01.m4a', 'TRACK02.m4a', 'TRACK03.m4a', 'TRACK04.m4a', 'TRACK05.m4a',

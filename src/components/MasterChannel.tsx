@@ -37,7 +37,7 @@ export function MasterChannel(props: MasterChannelProps) {
         </div>
         <div style={{display: 'flex', marginLeft: '-10px'}}>
             <Fader setValue={setVolume} value={volume} color={"red"} />
-            <Meter name={name} />
+            <Meter name={name} stereo />
         </div>
         <span>{name}</span>
     </div>);
