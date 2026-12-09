@@ -190,6 +190,31 @@ export interface JobsTable {
     finishedAt: Timestamp | null;
 }
 
+export type UploadStatus = 'open' | 'finished' | 'aborted';
+
+export interface UploadsTable {
+    id: Generated<number>;
+    folder: string;
+    createdBy: string;
+    status: Generated<UploadStatus>;
+    sessionId: number | null;
+    createdAt: CreatedAt;
+    updatedAt: UpdatedAt;
+    finishedAt: Timestamp | null;
+}
+
+// bigint columns: pg returns int8 as a string, so read them through Number()
+type Bytes = ColumnType<string | number, number | undefined, number>;
+
+export interface UploadFilesTable {
+    id: Generated<number>;
+    uploadId: number;
+    name: string;
+    size: Bytes;
+    received: Bytes;
+    updatedAt: UpdatedAt;
+}
+
 export interface Database {
     users: UsersTable;
     authSessions: AuthSessionsTable;
@@ -205,6 +230,8 @@ export interface Database {
     analysis: AnalysisTable;
     embeddings: EmbeddingsTable;
     jobs: JobsTable;
+    uploads: UploadsTable;
+    uploadFiles: UploadFilesTable;
 }
 
 export type Session = Selectable<SessionsTable>;
@@ -218,3 +245,5 @@ export type Region = Selectable<RegionsTable>;
 export type Note = Selectable<NotesTable>;
 export type Mix = Selectable<MixesTable>;
 export type Job = Selectable<JobsTable>;
+export type Upload = Selectable<UploadsTable>;
+export type UploadFile = Selectable<UploadFilesTable>;
