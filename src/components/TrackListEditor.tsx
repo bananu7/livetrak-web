@@ -1,45 +1,29 @@
-import { useMemo, useState } from 'react';
-import { TrackMeta, TrackRow, rowsToTrackList, toTracksJson } from '../tracks/trackList';
-import { TrackListSource } from '../tracks/resolveTrackList';
-import { folderWebUrl } from '../filebrowser';
+import { useState } from 'react';
+import type { SessionTrack } from '../../backend/src/api/types';
+import { saveTracks } from '../api';
 import './TrackListEditor.css';
 
 export type TrackListEditorProps = {
+    sessionId: number,
     folder: string,
-    rows: TrackRow[],
-    source: TrackListSource,
-    // the folder already has a tracks.json (which may be invalid)
-    hasTracksJson: boolean,
-    invalidOwnFile: boolean,
-    onConfirm: (tracks: TrackMeta[]) => void,
-    // only offered when there is a list to go back to
-    onCancel?: () => void,
+    // all of the session's tracks, hidden ones included, as the API orders them
+    tracks: SessionTrack[],
+    onSaved: (tracks: SessionTrack[]) => void,
+    onCancel: () => void,
 };
 
-function SourceNote(props: { source: TrackListSource }) {
-    const s = props.source;
-    switch (s.kind) {
-        case 'previous':
-            return <>Names taken from the <code>tracks.json</code> of the previous rehearsal, <code>{s.folder}</code>.</>;
-        case 'generated':
-            return s.previous
-                ? <>The previous rehearsal, <code>{s.previous}</code>, has no <code>tracks.json</code>, so names were generated from the track files.</>
-                : <>No previous rehearsal to copy from, so names were generated from the track files.</>;
-        case 'current':
-            return <>Editing the track list currently loaded.</>;
-    }
-}
+type Row = { id: number, file: string, name: string, included: boolean };
 
+// Edits which tracks are mixer channels, their names and their order, and
+// saves them for everyone (the next uploaded session starts from this list).
 export function TrackListEditor(props: TrackListEditorProps) {
-    const [rows, setRows] = useState<TrackRow[]>(props.rows);
-    const [copied, setCopied] = useState(false);
+    const [rows, setRows] = useState<Row[]>(() =>
+        props.tracks.map(t => ({ id: t.id, file: t.file, name: t.name, included: !t.hidden })));
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string|null>(null);
 
-    const tracks = useMemo(() => rowsToTrackList(rows), [rows]);
-    const json = useMemo(() => toTracksJson(tracks), [tracks]);
-
-    const update = (i: number, patch: Partial<TrackRow>) => {
+    const update = (i: number, patch: Partial<Row>) => {
         setRows(rs => rs.map((r, j) => j === i ? { ...r, ...patch } : r));
-        setCopied(false);
     };
 
     const move = (i: number, delta: number) => {
@@ -51,60 +35,56 @@ export function TrackListEditor(props: TrackListEditorProps) {
             [next[i], next[j]] = [next[j], next[i]];
             return next;
         });
-        setCopied(false);
     };
 
-    const download = () => {
-        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'tracks.json';
-        a.click();
-        URL.revokeObjectURL(url);
-    };
+    const included = rows.filter(r => r.included).length;
+    const blankName = rows.some(r => r.name.trim() === '');
 
-    const copy = async () => {
+    const save = async () => {
+        setSaving(true);
+        setError(null);
         try {
-            await navigator.clipboard.writeText(json);
-            setCopied(true);
-        } catch {
-            setCopied(false);
+            const saved = await saveTracks(props.sessionId, {
+                tracks: rows.map(r => ({ id: r.id, name: r.name.trim(), hidden: !r.included })),
+            });
+            props.onSaved(saved);
+        } catch (e) {
+            setError(e instanceof Error ? e.message : String(e));
+            setSaving(false);
         }
     };
 
     return (
         <div className="trackListEditor">
             <h2>Track list for <code>{props.folder}</code></h2>
-
-            {props.invalidOwnFile &&
-                <p className="warning">This folder's <code>tracks.json</code> couldn't be read, so it was ignored.</p>
-            }
-            <p className="note"><SourceNote source={props.source} /> Check the names, then load.</p>
+            <p className="note">
+                Unticked tracks are left out of the mixer. Saved for everyone; sessions
+                uploaded later start from this list.
+            </p>
 
             {rows.length === 0
-                ? <p className="warning">There are no <code>TRACKxx</code> audio files in this folder.</p>
+                ? <p className="warning">This session has no tracks.</p>
                 : <table>
                     <thead>
                         <tr><th>Use</th><th>File</th><th>Name</th><th>Order</th></tr>
                     </thead>
                     <tbody>
                         {rows.map((r, i) =>
-                            <tr key={r.url} className={r.included ? '' : 'excluded'}>
+                            <tr key={r.id} className={r.included ? '' : 'excluded'}>
                                 <td>
                                     <input type="checkbox" checked={r.included}
-                                        aria-label={`Use ${r.url}`}
+                                        aria-label={`Use ${r.file}`}
                                         onChange={e => update(i, { included: e.target.checked })} />
                                 </td>
-                                <td><code>{r.url}</code>{!r.fromTemplate && props.source.kind === 'previous' && <span className="badge">new</span>}</td>
+                                <td><code>{r.file}</code></td>
                                 <td>
                                     <input type="text" value={r.name} maxLength={12}
-                                        aria-label={`Name for ${r.url}`}
-                                        disabled={!r.included}
+                                        aria-label={`Name for ${r.file}`}
                                         onChange={e => update(i, { name: e.target.value })} />
                                 </td>
                                 <td className="order">
-                                    <button type="button" aria-label={`Move ${r.url} up`} disabled={i === 0} onClick={() => move(i, -1)}>▲</button>
-                                    <button type="button" aria-label={`Move ${r.url} down`} disabled={i === rows.length - 1} onClick={() => move(i, 1)}>▼</button>
+                                    <button type="button" aria-label={`Move ${r.file} up`} disabled={i === 0} onClick={() => move(i, -1)}>▲</button>
+                                    <button type="button" aria-label={`Move ${r.file} down`} disabled={i === rows.length - 1} onClick={() => move(i, 1)}>▼</button>
                                 </td>
                             </tr>
                         )}
@@ -112,27 +92,15 @@ export function TrackListEditor(props: TrackListEditorProps) {
                 </table>
             }
 
-            <div className="actions">
-                {props.onCancel && <button type="button" onClick={props.onCancel}>Cancel</button>}
-                <button type="button" className="primary" disabled={tracks.length === 0}
-                    onClick={() => props.onConfirm(tracks)}>
-                    Load {tracks.length} track{tracks.length === 1 ? '' : 's'}
-                </button>
-            </div>
+            {blankName && <p className="warning">Every track needs a name.</p>}
+            {error && <p className="warning" role="alert">Couldn't save: {error}</p>}
 
-            <div className="share">
-                <p>
-                    This list only applies to this session. To keep it for everyone,
-                    save <code>tracks.json</code> and upload it to
-                    the <a href={folderWebUrl(props.folder)} target="_blank" rel="noreferrer"><code>{props.folder}</code> folder</a>
-                    {props.hasTracksJson ? <>, replacing the existing file</> : null}.
-                    The next rehearsal will then suggest the same names.
-                </p>
-                <div className="actions">
-                    <button type="button" disabled={tracks.length === 0} onClick={download}>Download tracks.json</button>
-                    <button type="button" disabled={tracks.length === 0} onClick={copy}>{copied ? 'Copied' : 'Copy JSON'}</button>
-                </div>
-                <pre>{json}</pre>
+            <div className="actions">
+                <button type="button" onClick={props.onCancel} disabled={saving}>Cancel</button>
+                <button type="button" className="primary" disabled={saving || included === 0 || blankName}
+                    onClick={save}>
+                    {saving ? 'Saving…' : `Save ${included} track${included === 1 ? '' : 's'}`}
+                </button>
             </div>
         </div>
     );

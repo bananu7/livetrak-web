@@ -306,3 +306,8 @@ npm test         # runs against PGlite (in-process Postgres with pgvector), no s
 npm run typecheck
 npm run build
 ```
+
+With the player: run the backend on :8080 with `PUBLIC_URL=http://localhost:5174`
+(the sign-in origin check compares against it), then `npm run dev` in the repo
+root; Vite proxies `/api` to the backend, so the player and API share an origin
+as they do in the cluster.

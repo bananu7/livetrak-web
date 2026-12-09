@@ -107,3 +107,21 @@
   opacity: 0.5;
   font-size: 0.8em;
 }
+
+.account {
+    margin-top: -10px;
+}
+
+button.link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: #76a4cd;
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
+}
+
+.folderList .songs {
+    opacity: 0.7;
+}
