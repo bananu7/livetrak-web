@@ -6,13 +6,16 @@ import { Transport } from './Transport.tsx'
 import { Timeline } from './Timeline.tsx'
 
 import { AudioSystem } from '../audio'
-import { makeUrl, getJsonFile, getFile } from '../filebrowser'
+import { makeUrl, getFile } from '../filebrowser'
 import { floatToTimestring } from '../util'
 import { formatProjectTime } from '../zoom/formatProjectTime'
 
 import './Player.css'
 
 import { ZoomProjectData, binaryZdtToProjectData, zoomMarkerToTime, ProjectTimeSeconds } from '../zoom/zoom_l12.ts'
+import { TrackListEditor } from './TrackListEditor.tsx'
+import { TrackMeta, TrackRow, rowsForEditing } from '../tracks/trackList'
+import { TrackListSource, resolveTrackList } from '../tracks/resolveTrackList'
 
 export type PlayerProps = {
     token: string,
@@ -20,22 +23,18 @@ export type PlayerProps = {
     folder: string,
 }
 
-type TrackMeta = { url: string, name: string }
+type EditorState = {
+    rows: TrackRow[],
+    source: TrackListSource,
+    invalidOwnFile: boolean,
+    // whether there's a list to return to with Cancel
+    cancellable: boolean,
+}
 
-const DEFAULT_TRACK_LIST = [
-    { url: 'TRACK01.m4a', name: "OHL" },
-    { url: 'TRACK02.m4a', name: "OHR" },
-    { url: 'TRACK03.m4a', name: "ST" },
-    { url: 'TRACK04.m4a', name: "Git B" },
-    { url: 'TRACK05.m4a', name: "Git Ł" },
-    { url: 'TRACK06.m4a', name: "Bas K" },
-    { url: 'TRACK07.m4a', name: "Bas A" },
-    { url: 'TRACK08.m4a', name: "V" },
-    { url: 'TRACK09_10.m4a', name: "Keys" },
-];
-
-async function getZoomProjectData(token: string, folder: string): Promise<ZoomProjectData> {
+async function getZoomProjectData(token: string, folder: string): Promise<ZoomProjectData | null> {
     const zoomProjectDataFetch = await getFile(token, folder, 'PRJDATA.ZDT');
+    if (!zoomProjectDataFetch)
+        return null;
     const blob = await zoomProjectDataFetch.blob();
     const buffer = await blob.arrayBuffer();
     const view = new DataView(buffer);
@@ -45,23 +44,47 @@ async function getZoomProjectData(token: string, folder: string): Promise<ZoomPr
 }
 
 export function Player(props: PlayerProps) {
+    // track list in use (file names relative to the folder)
     const [tracks, setTracks] = useState<TrackMeta[]|null>(null);
+    const [editor, setEditor] = useState<EditorState|null>(null);
+    const [folderFiles, setFolderFiles] = useState<string[]>([]);
+    const [hasTracksJson, setHasTracksJson] = useState(false);
+    const [loadError, setLoadError] = useState<string|null>(null);
     const [displayedProjectTime, setDisplayedProjectTime] = useState<ProjectTimeSeconds>(0);
     const [markers, setMarkers] = useState<ProjectTimeSeconds[]>([]);
 
     const setup = useCallback(async () => {
-        const trackListInFolder = await getJsonFile(props.token, props.folder, 'tracks.json');
-        const zoomProjectData = await getZoomProjectData(props.token, props.folder);
-        setMarkers(zoomProjectData.markers.map(zoomMarkerToTime));
+        setLoadError(null);
+        setTracks(null);
+        setEditor(null);
 
-        // no tracklist on the server, use default one
-        const trackList = trackListInFolder ?? DEFAULT_TRACK_LIST;
+        // Markers are optional; a missing or unreadable ZDT shouldn't block playback.
+        getZoomProjectData(props.token, props.folder)
+            .then(data => setMarkers(data ? data.markers.map(zoomMarkerToTime) : []))
+            .catch(e => {
+                console.error('Failed to read PRJDATA.ZDT', e);
+                setMarkers([]);
+            });
 
-        const trackListWithAuth = trackList.map((track: TrackMeta) => {
-            return { url: makeUrl(props.folder, track.url, props.token), name: track.name };
-        });
-        setTracks(trackListWithAuth);
-
+        try {
+            const resolution = await resolveTrackList(props.token, props.folder);
+            setFolderFiles(resolution.files);
+            if (resolution.kind === 'ready') {
+                setHasTracksJson(true);
+                setTracks(resolution.tracks);
+            } else {
+                setHasTracksJson(resolution.hasTracksJson);
+                setEditor({
+                    rows: resolution.rows,
+                    source: resolution.source,
+                    invalidOwnFile: resolution.invalidOwnFile,
+                    cancellable: false,
+                });
+            }
+        } catch (e) {
+            console.error('Failed to load track list', e);
+            setLoadError(e instanceof Error ? e.message : String(e));
+        }
     }, [props.token, props.folder]);
 
     useEffect(() => {
@@ -69,6 +92,17 @@ export function Player(props: PlayerProps) {
 
         return () => { };
     }, [props.folder, props.token, props.audioSystem, setup]);
+
+    const editTracks = () => {
+        if (!tracks)
+            return;
+        setEditor({
+            rows: rowsForEditing(folderFiles, tracks),
+            source: { kind: 'current' },
+            invalidOwnFile: false,
+            cancellable: true,
+        });
+    };
 
     // TODO - useRafLoop
     useLayoutEffect(() => {
@@ -79,12 +113,41 @@ export function Player(props: PlayerProps) {
         return () => clearInterval(i);
     }, [props.audioSystem]);
 
+    if (loadError) {
+        return (
+            <div className="loadError">
+                <p>Couldn't load <code>{props.folder}</code>: {loadError}</p>
+                <button onClick={setup}>Retry</button>
+            </div>
+        );
+    }
+
+    if (editor) {
+        return (
+            <TrackListEditor
+                key={editor.source.kind}
+                folder={props.folder}
+                rows={editor.rows}
+                source={editor.source}
+                hasTracksJson={hasTracksJson}
+                invalidOwnFile={editor.invalidOwnFile}
+                onConfirm={list => { setTracks(list); setEditor(null); }}
+                onCancel={editor.cancellable ? () => setEditor(null) : undefined}
+            />
+        );
+    }
+
     if (!tracks) {
         return <span>Loading tracks...</span>;
     }
 
     const channels = tracks.map((t: TrackMeta) =>
-        <AudioChannel audioSystem={props.audioSystem} name={t.name} url={t.url} key={t.name} />
+        <AudioChannel
+            audioSystem={props.audioSystem}
+            name={t.name}
+            url={makeUrl(props.folder, t.url, props.token)}
+            key={t.url}
+        />
     );
 
     const masterChannelController = props.audioSystem.getMasterChannelController();
@@ -113,6 +176,7 @@ export function Player(props: PlayerProps) {
                         <span id="playbackPosition">{floatToTimestring(displayedProjectTime)}</span>
                     </div>
                     <Transport audioSystem={props.audioSystem} />
+                    <button className="editTracks" onClick={editTracks}>Edit tracks</button>
                     <div className="markerList" style={{flexGrow: 1}}>
                         {/* The ul's background draws the line linking the marker dots,
                             so skip it entirely when there's nothing to link. */}
