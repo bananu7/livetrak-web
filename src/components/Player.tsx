@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useLayoutEffect } from 'react'
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo } from 'react'
 import { AudioChannel } from './AudioChannel.tsx'
 import { MasterChannel } from './MasterChannel.tsx'
 import { FxChannel } from './FxChannel.tsx'
@@ -16,6 +16,11 @@ import { ZoomProjectData, binaryZdtToProjectData, zoomMarkerToTime, ProjectTimeS
 import { TrackListEditor } from './TrackListEditor.tsx'
 import { TrackMeta, TrackRow, rowsForEditing } from '../tracks/trackList'
 import { TrackListSource, resolveTrackList } from '../tracks/resolveTrackList'
+import { Peaks, peaksDuration, sessionDuration } from '../peaks/peaks'
+import { loadOverviewPeaks } from '../peaks/loadPeaks'
+
+// Used until any track's length is known.
+const FALLBACK_PROJECT_LENGTH = 2 * 60 * 60;
 
 export type PlayerProps = {
     token: string,
@@ -52,6 +57,10 @@ export function Player(props: PlayerProps) {
     const [loadError, setLoadError] = useState<string|null>(null);
     const [displayedProjectTime, setDisplayedProjectTime] = useState<ProjectTimeSeconds>(0);
     const [markers, setMarkers] = useState<ProjectTimeSeconds[]>([]);
+    // overview waveforms by track file, from the peaks worker's files
+    const [peaks, setPeaks] = useState<Map<string, Peaks>>(new Map());
+    // track lengths from the <audio> elements' metadata, by track file
+    const [audioDurations, setAudioDurations] = useState<Record<string, number>>({});
 
     const setup = useCallback(async () => {
         setLoadError(null);
@@ -104,6 +113,37 @@ export function Player(props: PlayerProps) {
         });
     };
 
+    // Load overview peaks for the tracks in use; sessions without peak files
+    // (or before the worker got to them) just have no lanes.
+    useEffect(() => {
+        if (!tracks)
+            return;
+        let cancelled = false;
+        loadOverviewPeaks(props.token, props.folder, tracks.map(t => t.url), folderFiles)
+            .then(loaded => { if (!cancelled) setPeaks(loaded); });
+        return () => { cancelled = true; };
+    }, [tracks, folderFiles, props.token, props.folder]);
+
+    useEffect(() => {
+        setPeaks(new Map());
+        setAudioDurations({});
+    }, [props.folder]);
+
+    const projectLength = useMemo(() => sessionDuration([
+        ...Array.from(peaks.values(), peaksDuration),
+        ...Object.values(audioDurations),
+    ]) ?? FALLBACK_PROJECT_LENGTH, [peaks, audioDurations]);
+
+    const lanes = useMemo(() => tracks && peaks.size > 0
+        ? tracks.map(t => ({ key: t.url, name: t.name, peaks: peaks.get(t.url) ?? null }))
+        : undefined, [tracks, peaks]);
+
+    const onTrackDuration = useCallback((track: string, seconds: number) => {
+        if (!Number.isFinite(seconds) || seconds <= 0)
+            return;
+        setAudioDurations(prev => prev[track] === seconds ? prev : { ...prev, [track]: seconds });
+    }, []);
+
     // TODO - useRafLoop
     useLayoutEffect(() => {
         const i = setInterval(() => {
@@ -147,6 +187,7 @@ export function Player(props: PlayerProps) {
             name={t.name}
             url={makeUrl(props.folder, t.url, props.token)}
             key={t.url}
+            onDuration={seconds => onTrackDuration(t.url, seconds)}
         />
     );
 
@@ -196,8 +237,9 @@ export function Player(props: PlayerProps) {
             <Timeline
                 markers={markers}
                 projectTime={displayedProjectTime}
-                projectLength={2 * 60 * 60}
+                projectLength={projectLength}
                 setProjectTime={setProjectTime}
+                lanes={lanes}
             />
         </div>
     );

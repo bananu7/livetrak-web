@@ -6,6 +6,8 @@ export type AudioProps = {
     audioSystem: AudioSystem,
     url: string,
     name: string,
+    // called with the track length once the audio metadata is loaded
+    onDuration?: (seconds: number) => void,
 }
 
 // TODO add via react :)
@@ -51,6 +53,7 @@ export function AudioChannel(props: AudioProps) {
                 crossOrigin="anonymous"
 
                 onLoadStart={setStatusWarning}
+                onLoadedMetadata={e => props.onDuration?.(e.currentTarget.duration)}
                 onCanPlayThrough={setStatusOk}
                 onSeeking={setStatusWarning}
                 onSeeked={setStatusOk}
