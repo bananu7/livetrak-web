@@ -3,11 +3,13 @@ import { sql } from 'kysely';
 import { type AppDeps, type AppEnv, type RouteModule, sessionMiddleware } from './http.js';
 import { meRoutes } from './routes/me.js';
 import { sessionRoutes } from './routes/sessions.js';
+import { uploadRoutes } from './routes/uploads.js';
 
 // Route modules, one per area. Each registers its own paths under /api.
 const routes: RouteModule[] = [
     meRoutes,
     sessionRoutes,
+    uploadRoutes,
 ];
 
 export function createApp(deps: AppDeps) {
