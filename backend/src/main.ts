@@ -13,7 +13,11 @@ if (config.migrateOnStart) {
         console.log(line);
 }
 
-const auth = createAuth(db, { secret: config.authSecret, baseURL: config.publicUrl });
+const auth = createAuth(db, {
+    secret: config.authSecret,
+    baseURL: config.publicUrl,
+    trustedProxies: config.trustedProxies,
+});
 const app = createApp({ db, auth, sessionRoot: config.sessionRoot, uploadDir: config.uploadDir });
 
 const server = serve({ fetch: app.fetch, port: config.port }, info => {

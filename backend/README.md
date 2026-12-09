@@ -16,8 +16,11 @@ lockfile).
 | `src/db/migrations/` | Schema, as SQL. Shared with the Python analysis worker: change it only through a new migration. |
 | `src/db/schema.ts` | Kysely types for the tables (camelCase; the DB is snake_case via `CamelCasePlugin`). |
 | `src/db/jobs.ts` | Job queue protocol: enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete, fail, requeue stale. |
-| `src/auth.ts` | Better Auth: email + password, public sign-up disabled, roles `admin` / `editor` / `listener`. |
-| `src/app.ts` | HTTP routes. `/healthz`, `/api/auth/*`. |
+| `src/auth.ts` | Better Auth: email + password, public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
+| `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
+| `src/app.ts` | HTTP routes: `/healthz`, `/api/auth/*`, plus the route modules in `src/routes/`. |
+| `src/routes/me.ts` | `GET /api/me`: the signed-in user's `{ id, name, email, role }` (401 otherwise). |
+| `src/users.ts`, `src/cli/users.ts` | `npm run users`: create / list / change accounts. |
 | `src/main.ts` | Server entry; applies migrations on start unless `MIGRATE_ON_START=0`. |
 | `src/cli/migrate.ts` | `npm run migrate` (or `-- down` to revert the latest). |
 
@@ -32,6 +35,47 @@ lockfile).
 | `PUBLIC_URL` | the site's public `https://` URL |
 | `PORT` | default 8080 |
 | `MIGRATE_ON_START` | `0` to skip migrations at startup |
+| `TRUSTED_PROXIES` | optional, comma-separated IPs/CIDRs of proxies in front of Traefik (see below) |
+
+`npm run users` needs only `DATABASE_URL`, `AUTH_SECRET` and `PUBLIC_URL`.
+
+## Auth
+
+- Sessions last 30 days and slide (refreshed at most once a day while used).
+  Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `PUBLIC_URL` is `https://`.
+- Browser POSTs to `/api/auth/*` (and any POST carrying the session cookie) must
+  come from `PUBLIC_URL`'s origin; others get 403.
+- Rate limits per client IP, in memory (fine for one pod, reset on restart):
+  5 sign-in attempts a minute, 100 requests a minute to any other `/api/auth/*` path.
+  Over the limit: 429 with an `X-Retry-After` header (seconds).
+- The client IP is taken from `X-Forwarded-For`, which Traefik sets to a single
+  address (it drops what the client sent). If the header ever holds a chain
+  (another proxy in front), list those proxies in `TRUSTED_PROXIES`, or every
+  client lands in one shared rate-limit bucket. The same happens if Traefik only
+  sees a node IP (k3s ServiceLB with `externalTrafficPolicy: Cluster`).
+
+## Managing users
+
+There is no sign-up page. Accounts are made with the users script, run in the
+backend pod (it already has the environment); locally it is `npm run users -- …`.
+`B` below is the backend deployment, e.g. `deploy/livetrak-backend`.
+
+```sh
+kubectl exec -it $B -- node dist/cli/users.js create --email ania@example.com --name Ania --role editor
+# ^ prompts for the password twice, without echo. Or pipe it in:
+printf '%s' "$PW" | kubectl exec -i $B -- node dist/cli/users.js create --email … --name … --role listener
+# or have one generated and printed once:
+kubectl exec $B -- node dist/cli/users.js create --email … --name … --role listener --generate-password
+
+kubectl exec $B -- node dist/cli/users.js list            # email, name, role, active/disabled, id
+kubectl exec $B -- node dist/cli/users.js set-role --email ania@example.com --role admin
+kubectl exec -it $B -- node dist/cli/users.js set-password --email ania@example.com   # also signs her out everywhere
+kubectl exec $B -- node dist/cli/users.js disable --email ania@example.com   # blocks sign-in, signs her out everywhere
+kubectl exec $B -- node dist/cli/users.js enable --email ania@example.com
+```
+
+Roles: `listener` plays and reads; `editor` also uploads and edits; `admin` also
+manages users. Passwords are at least 12 characters.
 
 ## Database setup (once, as the Postgres superuser)
 

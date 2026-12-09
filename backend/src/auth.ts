@@ -1,5 +1,6 @@
 // Better Auth setup: email + password, no public sign-up, roles via the admin plugin.
-// Phase 2b builds the login routes, role checks and the account script on top of this.
+// The site is on the open internet, so sign-in is rate limited, cookies are
+// locked down and cross-origin POSTs are refused.
 
 import { betterAuth } from 'better-auth';
 import { admin } from 'better-auth/plugins/admin';
@@ -12,6 +13,14 @@ export type AuthOptions = {
     secret: string,
     // public URL of the site, e.g. https://livetrak-web.nova.banachewicz.pl
     baseURL: string,
+    // Rate limiting is on unless this is false. Better Auth alone would only
+    // enable it when NODE_ENV=production; we want it everywhere, and tests
+    // switch it off where they sign in a lot.
+    rateLimit?: boolean,
+    // Reverse proxies (IPs or CIDRs) whose X-Forwarded-For entries are skipped
+    // when finding the client IP. Not needed while Traefik is the only hop: it
+    // drops client-sent X-Forwarded-For and sends a single address.
+    trustedProxies?: string[],
 };
 
 // Managing users is admin-only. editor/listener differ only in what the app's
@@ -22,7 +31,14 @@ const roles = {
     listener: userAc,
 };
 
+const DAY = 60 * 60 * 24;
+
+// Sign-in attempts per client IP per minute. Small enough to make guessing a
+// 12+ character password hopeless, large enough for a few typos.
+export const SIGN_IN_LIMIT = { window: 60, max: 5 };
+
 export function createAuth(db: Kysely<Database>, opts: AuthOptions) {
+    const origin = new URL(opts.baseURL).origin;
     return betterAuth({
         // The app's Kysely instance; its CamelCasePlugin maps Better Auth's
         // camelCase fields to our snake_case columns.
@@ -30,15 +46,48 @@ export function createAuth(db: Kysely<Database>, opts: AuthOptions) {
         secret: opts.secret,
         baseURL: opts.baseURL,
         basePath: '/api/auth',
+        // CSRF protection: POSTs that carry a cookie, or come from a browser
+        // (Origin / Referer / Sec-Fetch-* headers), must come from this origin.
+        trustedOrigins: [origin],
         user: { modelName: 'users' },
-        session: { modelName: 'auth_sessions' },
+        session: {
+            modelName: 'auth_sessions',
+            // a band member signs in once per device; the session slides while used
+            expiresIn: 30 * DAY,
+            updateAge: DAY,
+        },
         account: { modelName: 'auth_accounts' },
         verification: { modelName: 'auth_verifications' },
         emailAndPassword: {
             enabled: true,
-            // accounts are created by an admin or the seed script, never by visitors
+            // accounts are created by the users script, never by visitors
             disableSignUp: true,
             minPasswordLength: 12,
+        },
+        rateLimit: {
+            enabled: opts.rateLimit ?? true,
+            // in-process memory: fine for a single pod, resets on restart
+            storage: 'memory',
+            // everything else under /api/auth, per client IP and path
+            window: 60,
+            max: 100,
+            customRules: {
+                '/sign-in/*': SIGN_IN_LIMIT,
+            },
+        },
+        advanced: {
+            // Traefik terminates TLS and sets X-Forwarded-For
+            ipAddress: {
+                ipAddressHeaders: ['x-forwarded-for'],
+                ...(opts.trustedProxies?.length ? { trustedProxies: opts.trustedProxies } : {}),
+            },
+            // Secure only over https, so plain-http local development still works
+            useSecureCookies: origin.startsWith('https://'),
+            defaultCookieAttributes: { httpOnly: true, sameSite: 'lax' },
+            // Better Auth skips the origin check when NODE_ENV=test; keep it on
+            // so the tests exercise what production does.
+            disableOriginCheck: false,
+            disableCSRFCheck: false,
         },
         plugins: [
             admin({
