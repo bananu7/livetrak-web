@@ -51,6 +51,7 @@ function App() {
                 <h2>Pick a folder:</h2>
                 <FolderList token={token} pickFolder={setFolder} />
                 <span>Made with ❤️ by <a href="https://github.com/bananu7/livetrak-web">@bananu7</a></span>
+                <span className="version">v{__APP_VERSION__}</span>
             </div>
         );
     } else {

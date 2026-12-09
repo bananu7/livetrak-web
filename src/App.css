@@ -101,3 +101,9 @@
 .strip .rotary.red {
     background-color: #872d2d;
 }
+
+.version {
+  margin-left: 1em;
+  opacity: 0.5;
+  font-size: 0.8em;
+}
