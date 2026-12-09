@@ -14,6 +14,21 @@
     position: relative;
 
     background: linear-gradient(0deg, transparent 49%, #aaa 49%, #aaa 51%, transparent 51%);
+
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    outline: none;
+}
+
+.timeline:focus-visible {
+    box-shadow: 0 0 0 2px #4ec144;
+    border-radius: 3px;
+}
+
+.timeline.dragging {
+    cursor: grabbing;
 }
 
 .timeline .scrubber {
@@ -30,6 +45,36 @@
     background: linear-gradient(90deg, #111 47%, #4ec144 47%, #4ec144 53%, #111 53%);
 
     transition: 0.2s left;
+    cursor: grab;
+}
+
+.timeline.dragging .scrubber {
+    cursor: grabbing;
+}
+
+/* Follow the pointer directly while dragging; the eased transition makes it lag. */
+.timeline.dragging .scrubber,
+.timeline.dragging .scrubberLine {
+    transition: none;
+}
+
+.timeline .scrubberTime {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+
+    padding: 2px 6px;
+    font-family: monospace;
+    font-size: 14px;
+    white-space: nowrap;
+    pointer-events: none;
+
+    color: #eee;
+    background-color: #444;
+    border: 1px solid #aaa;
+    border-radius: 3px;
+    box-shadow: 5px 5px 15px rgba(0,0,0,0.4);
 }
 
 .timeline .scrubberLine {

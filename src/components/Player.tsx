@@ -90,7 +90,12 @@ export function Player(props: PlayerProps) {
     const masterChannelController = props.audioSystem.getMasterChannelController();
     const fxChannelController = props.audioSystem.getFxChannelController();
 
-    const setProjectTime = (t: ProjectTimeSeconds) => props.audioSystem.update({ position: t});
+    const setProjectTime = (t: ProjectTimeSeconds) => {
+        props.audioSystem.update({ position: t });
+        // Reflect the seek right away instead of waiting for the next poll,
+        // so the scrubber doesn't snap back after a drag.
+        setDisplayedProjectTime(t);
+    };
 
     return (
         <div className="player">

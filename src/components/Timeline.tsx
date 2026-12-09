@@ -1,6 +1,7 @@
-import { CSSProperties, MouseEventHandler, PropsWithChildren } from 'react';
+import { CSSProperties, KeyboardEvent, MouseEventHandler, PointerEvent, PropsWithChildren, useRef, useState } from 'react';
 import { ProjectTimeSeconds } from '../zoom/zoom_l12';
 import { formatProjectTime } from '../zoom/formatProjectTime'
+import { clamp, timeFromPointer } from './timelineMath';
 import './Timeline.css'
 
 export type TimelineProps = {
@@ -10,7 +11,67 @@ export type TimelineProps = {
     setProjectTime: (time: ProjectTimeSeconds) => void,
 }
 
+const KEY_STEP_SECONDS = 5;
+const KEY_STEP_LARGE_SECONDS = 60;
+
 export function Timeline(props: TimelineProps) {
+    const timelineRef = useRef<HTMLDivElement>(null);
+    // Position shown while the user drags. Seeking only happens on release,
+    // because seeking every streaming <audio> element on each pointermove
+    // would cause a storm of range requests.
+    const [dragTime, setDragTime] = useState<ProjectTimeSeconds | null>(null);
+
+    const timeAt = (clientX: number) => {
+        const rect = timelineRef.current!.getBoundingClientRect();
+        return timeFromPointer(clientX, rect.left, rect.width, props.projectLength);
+    };
+
+    const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+        if (e.button !== 0)
+            return;
+        // Markers handle their own clicks; don't start a drag from them.
+        if ((e.target as Element).closest('.marker'))
+            return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragTime(timeAt(e.clientX));
+    };
+
+    const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+        if (dragTime === null)
+            return;
+        setDragTime(timeAt(e.clientX));
+    };
+
+    const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+        if (dragTime === null)
+            return;
+        const time = timeAt(e.clientX);
+        setDragTime(null);
+        props.setProjectTime(time);
+    };
+
+    const onPointerCancel = () => setDragTime(null);
+
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+        const step = e.shiftKey ? KEY_STEP_LARGE_SECONDS : KEY_STEP_SECONDS;
+        let target: ProjectTimeSeconds;
+        switch (e.key) {
+            case 'ArrowLeft': case 'ArrowDown': target = props.projectTime - step; break;
+            case 'ArrowRight': case 'ArrowUp': target = props.projectTime + step; break;
+            case 'PageDown': target = props.projectTime - KEY_STEP_LARGE_SECONDS; break;
+            case 'PageUp': target = props.projectTime + KEY_STEP_LARGE_SECONDS; break;
+            case 'Home': target = 0; break;
+            case 'End': target = props.projectLength; break;
+            default: return;
+        }
+        e.preventDefault();
+        props.setProjectTime(clamp(target, 0, props.projectLength));
+    };
+
+    const dragging = dragTime !== null;
+    const shownTime = dragTime ?? props.projectTime;
+
     let i = 0;
     const markers = props.markers.map(m => {
         const click = () => props.setProjectTime(m);
@@ -18,9 +79,29 @@ export function Timeline(props: TimelineProps) {
     });
     return(
         <div className="timelineWrapper">
-            <div className="timeline">
+            <div
+                ref={timelineRef}
+                className={dragging ? "timeline dragging" : "timeline"}
+                role="slider"
+                tabIndex={0}
+                aria-label="Playback position"
+                aria-valuemin={0}
+                aria-valuemax={props.projectLength}
+                aria-valuenow={Math.floor(shownTime)}
+                aria-valuetext={formatProjectTime(shownTime)}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerCancel}
+                onLostPointerCapture={onPointerCancel}
+                onKeyDown={onKeyDown}
+            >
                 {markers}
-                <Scrubber projectTime={ props.projectTime } projectLength={ props.projectLength }/>
+                <Scrubber
+                    projectTime={ shownTime }
+                    projectLength={ props.projectLength }
+                    dragging={ dragging }
+                />
             </div>
         </div>
     );
@@ -29,6 +110,7 @@ export function Timeline(props: TimelineProps) {
 export type ScrubberProps = {
     readonly projectTime: ProjectTimeSeconds,
     readonly projectLength: ProjectTimeSeconds,
+    readonly dragging: boolean,
 }
 
 export function Scrubber(props: ScrubberProps) {
@@ -37,12 +119,6 @@ export function Scrubber(props: ScrubberProps) {
         left: `calc(${projectPercent}% - 20px)`,
     };
 
-    /*
-    <svg height={120} width={100} style={{width: '100%', height: '100%'}}>
-        <path d="M 0 60 H 200" stroke="#4ec144" strokeWidth="5"/>
-    </svg>
-    */
-
     const lineStyle : CSSProperties = {
         width: `${projectPercent}%`
     };
@@ -50,7 +126,11 @@ export function Scrubber(props: ScrubberProps) {
     return (
         <>
             <div className="scrubberLine" style={lineStyle} />
-            <div className="scrubber" style={style} />
+            <div className="scrubber" style={style}>
+                {props.dragging &&
+                    <div className="scrubberTime">{formatProjectTime(props.projectTime)}</div>
+                }
+            </div>
         </>
     );
 }
