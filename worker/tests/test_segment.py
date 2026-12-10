@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from livetrak_worker.segment import (
-    Params, Span, combine_levels, drop_overlapping, drop_rejected, is_drum_track, merge_gaps, runs, segment,
+    Params, Span, combine_levels, drop_overlapping, drop_rejected, is_drum_track, merge_gaps, playing_stretches,
+    runs, segment,
 )
 
 FS = 0.5  # seconds per frame
@@ -202,3 +203,21 @@ def test_no_drums_at_all_leaves_long_spans_whole() -> None:
     combined, _ = back_to_back((240, True), (20, False), (240, True))
     spans = segment(combined, drum_levels_db=np.full(len(combined), -80.0))
     assert len(spans) == 1
+
+
+def test_playing_stretches_cover_all_playing_and_break_at_pauses() -> None:
+    # 0.5 s frames: quiet, 60 s loud, 3 s pause (stays inside), 30 s loud, 20 s quiet,
+    # a 5 s burst (too short), 30 s quiet, then 40 s of soft playing 15 dB under the loud level
+    quiet, loud, soft = -70.0, -20.0, -35.0
+    levels = np.array([quiet] * 40 + [loud] * 120 + [quiet] * 6 + [loud] * 60 + [quiet] * 40
+                      + [loud] * 10 + [quiet] * 60 + [soft] * 80 + [quiet] * 40)
+    stretches = playing_stretches(levels)
+    assert stretches == [pytest.approx((18, 115), abs=1.5), pytest.approx((166, 210), abs=1.5)]
+    # the song spans would drop the soft part (under 45 s); the beat map keeps it
+    assert len(segment(levels)) == 1
+
+
+def test_playing_stretches_without_contrast() -> None:
+    assert playing_stretches(np.full(600, -20.0)) == [(0.0, 300.0)]  # one take, start to end
+    assert playing_stretches(np.full(600, -90.0)) == []              # nothing recorded
+    assert playing_stretches(np.zeros(0)) == []

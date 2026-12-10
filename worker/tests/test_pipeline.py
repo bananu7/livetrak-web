@@ -18,13 +18,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from livetrak_worker import jobs
+from livetrak_worker import jobs, tempo
 from livetrak_worker.audio import DecodeError, Interrupted
 from livetrak_worker.db import Session, Track
 from livetrak_worker.features import analyse_track
 from livetrak_worker.peaks import RESOLUTIONS, decode_dat
 
-from .fakes import FakeRegion, FakeStore
+from .fakes import FakeStore
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -105,8 +105,15 @@ def make_store() -> FakeStore:
     return store
 
 
+def bpm_of(beats: np.ndarray) -> float:
+    """As the backend reads it off the map: 60 / the median beat interval."""
+    return 60.0 / float(np.median(np.diff(beats)))
+
+
 def run(store: FakeStore, root: Path) -> dict:
-    return jobs.analyze_session(jobs.Context(store=store, session_root=root, tempo_max_seconds=40), SID)
+    # short chunks, so each song is tracked in several and the joins are exercised
+    return jobs.analyze_session(
+        jobs.Context(store=store, session_root=root, beat_chunk_seconds=25, beat_overlap_seconds=5), SID)
 
 
 def test_full_pipeline(session_root: Path) -> None:
@@ -134,19 +141,34 @@ def test_full_pipeline(session_root: Path) -> None:
     assert regions[1].start == 104.0
     assert all(r.source == "auto" and 0 < (r.confidence or 0) <= 1 for r in regions)
 
-    # 3. tempo per region, beats in session time
-    for region, (start, _, bpm) in zip(regions, SONGS):
-        data = store.analysis[("tempo", SID, None, region.id)]["data"]
-        assert data["algorithm"] == "librosa.beat.beat_track"
-        assert data["bpm"] == pytest.approx(bpm, rel=0.04)
-        beats = data["beats"]
-        assert beats[0] >= region.start and beats[-1] <= region.start + 40 + 0.5
-        assert np.median(np.diff(beats)) == pytest.approx(60 / bpm, rel=0.05)
+    # 3. the session beat map: one row, beats in session time, only where the drums play
+    assert not any(k[0] == "tempo" for k in store.analysis)
+    data = store.analysis[("beats", SID, None, None)]["data"]
+    assert data["algorithm"] == tempo.ALGORITHM
+    assert data["tracks"] == ["TRACK01.m4a"]  # tracked on the drums
+    assert [tuple(s) for s in data["stretches"]] == [
+        pytest.approx((18, 87), abs=1.5), pytest.approx((103, 177), abs=1.5)]
+    beats = np.array(data["beats"])
+    assert np.all(np.diff(beats) > 0)
+    assert not np.any((beats > 88) & (beats < 102))  # nothing in the chatter between the songs
+    for start, end, bpm in SONGS:
+        inside = beats[(beats >= start) & (beats < end)]
+        assert bpm_of(inside) == pytest.approx(bpm, rel=0.02)
+        # the whole song is covered, not just its first minutes
+        assert inside[0] < start + 3 and inside[-1] > end - 3
+        # joins between chunks leave no hole and no doubled beat
+        assert np.all(np.abs(np.diff(inside) - 60 / bpm) < 0.5 * 60 / bpm)
+
+    # a region's tempo is a read off the map, wherever its bounds are put:
+    # song B split in two, and a region a person drew across the tail of A
+    for a, b, bpm in [(105.0, 140.0, 100.0), (140.0, 175.0, 100.0), (60.0, 84.0, 120.0)]:
+        assert bpm_of(beats[(beats >= a) & (beats < b)]) == pytest.approx(bpm, rel=0.02)
 
     # 4. completion marker
     run_row = store.analysis[("analysis-run", SID, None, None)]["data"]
     assert run_row == summary
-    assert (summary["version"], summary["regions"], summary["tracks"]) == (2, 2, 3)
+    assert (summary["version"], summary["regions"], summary["tracks"]) == (3, 2, 3)
+    assert summary["beats"] == len(beats)
     assert store.heartbeats > 0
 
 
@@ -164,9 +186,8 @@ def test_rerun_replaces_only_unreviewed_auto_regions(session_root: Path) -> None
     assert first[1] not in regions                # unreviewed one replaced...
     assert [r.source for r in regions] == ["auto", "manual"]  # ...and the new song B overlaps the manual one
     assert summary["regions"] == 0
-    # tempo of the deleted region went with it (cascade); the confirmed one keeps its tempo
-    tempo_regions = {k[3] for k in store.analysis if k[0] == "tempo"}
-    assert tempo_regions == {first[0].id}
+    # one beat map for the session, upserted: nothing hangs off the regions
+    assert [k for k in store.analysis if k[0] in ("beats", "tempo")] == [("beats", SID, None, None)]
     # peaks rows were upserted, not duplicated
     assert sum(1 for k in store.analysis if k[0].startswith("peaks")) == 6
 
@@ -259,39 +280,17 @@ def test_decode_error_is_raised(tmp_path: Path) -> None:
         analyse_track(bad)
 
 
-def run_region_tempo(store: FakeStore, root: Path, region_id: int) -> dict:
-    return jobs.region_tempo(jobs.Context(store=store, session_root=root, tempo_max_seconds=40), region_id)
-
-
-def test_region_tempo_for_a_hand_drawn_region(session_root: Path) -> None:
-    # e.g. the second half of a split: a manual region with no tempo yet
+def test_without_drum_tracks_the_beat_map_uses_every_track(session_root: Path) -> None:
     store = make_store()
-    r = store.add_region(SID, 105.0, 175.0, "manual", confirmed=True)
-    result = run_region_tempo(store, session_root, r.id)
-    data = store.analysis[("tempo", SID, None, r.id)]["data"]
-    assert data["bpm"] == pytest.approx(100, rel=0.04)
-    assert data["beats"][0] >= 105.0
-    assert result == {"regionId": r.id, "bpm": data["bpm"]}
+    store.tracks[SID] = [Track(1, "TRACK01.m4a", "Ch 1"), Track(2, "TRACK09_10.m4a", "Bass"),
+                         Track(3, "TRACK03.m4a", "Vox")]
+    run(store, session_root)
+    data = store.analysis[("beats", SID, None, None)]["data"]
+    assert data["tracks"] == ["TRACK01.m4a", "TRACK09_10.m4a", "TRACK03.m4a"]
+    beats = np.array(data["beats"])
+    for start, end, bpm in SONGS:
+        assert bpm_of(beats[(beats >= start + 5) & (beats < end - 5)]) == pytest.approx(bpm, rel=0.03)
 
 
-def test_region_tempo_skips_a_deleted_region(session_root: Path) -> None:
-    store = make_store()
-    assert run_region_tempo(store, session_root, 12345) == {"regionId": 12345, "skipped": "region deleted"}
-    assert not any(k[0] == "tempo" for k in store.analysis)
-
-
-def test_region_tempo_measures_again_when_the_region_moves(session_root: Path) -> None:
-    store = make_store()
-    r = store.add_region(SID, 20.0, 175.0, "manual", confirmed=True)
-    reads = 0
-
-    def split_after_first_measurement(region: FakeRegion) -> None:
-        nonlocal reads
-        reads += 1
-        if reads == 2:  # the re-check after measuring: someone split it meanwhile
-            region.start = 105.0
-    store.on_get_region = split_after_first_measurement
-    run_region_tempo(store, session_root, r.id)
-    data = store.analysis[("tempo", SID, None, r.id)]["data"]
-    assert data["bpm"] == pytest.approx(100, rel=0.04)
-    assert data["beats"][0] >= 105.0
+def test_no_handler_for_region_tempo() -> None:
+    assert sorted(jobs.HANDLERS) == ["analyze-session"]

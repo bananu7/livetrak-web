@@ -149,9 +149,8 @@ describe('edit API', () => {
         expect((await send('PATCH', `/api/regions/${auto}`, { confirm: true })).status).toBe(404);
     });
 
-    it('queues a tempo measurement when a region is drawn or its bounds move', async () => {
-        const tempoJobs = async () => (await t.db.selectFrom('jobs').select('payload')
-            .where('type', '=', 'region-tempo').execute()).map(j => (j.payload as { regionId: number }).regionId);
+    it('queues no job when a region is drawn or its bounds move: tempo is read off the beat map', async () => {
+        const tempoJobs = async () => (await t.db.selectFrom('jobs').select('type').execute()).map(j => j.type);
         await t.db.deleteFrom('jobs').execute();
         const whole = (await t.db.insertInto('regions')
             .values({ sessionId, startSeconds: 400, endSeconds: 600, source: 'auto' })
@@ -165,7 +164,19 @@ describe('edit API', () => {
         // a split, as the player does it: shorten this one, draw the rest
         await json(await send('PATCH', `/api/regions/${whole}`, { endSeconds: 500 }), 200);
         const second = await json<SessionRegion>(await send('POST', `/api/sessions/${sessionId}/regions`, { startSeconds: 500, endSeconds: 600 }), 201);
-        expect(await tempoJobs()).toEqual([whole, second.id]);
+        expect(await tempoJobs()).toEqual([]);
+
+        // the session's beat map: 120 BPM up to 500 s, 100 BPM after
+        const beats = [...Array.from({ length: 200 }, (_, i) => 400 + i * 0.5), ...Array.from({ length: 166 }, (_, i) => 500 + i * 0.6)];
+        await t.db.insertInto('analysis').values({ sessionId, kind: 'beats', data: JSON.stringify({ beats }) }).execute();
+        // both halves have their own tempo at once, in the edit's own response too
+        const first = await json<SessionRegion>(await send('PATCH', `/api/regions/${whole}`, { confirm: true }), 200);
+        expect(first.bpm).toBe(120);
+        const moved = await json<SessionRegion>(await send('PATCH', `/api/regions/${second.id}`, { startSeconds: 510 }), 200);
+        expect(moved.bpm).toBe(100);
+        const drawn = await json<SessionRegion>(await send('POST', `/api/sessions/${sessionId}/regions`, { startSeconds: 610, endSeconds: 640 }), 201);
+        expect(drawn.bpm).toBeNull();   // nobody plays there
+        expect(await tempoJobs()).toEqual([]);
     });
 
     it('lets only the author or an admin change a note', async () => {

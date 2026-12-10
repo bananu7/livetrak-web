@@ -1,7 +1,9 @@
 // Regions as the API returns them (SessionRegion), shared by the read and edit
-// routes: the song title, and the tempo the analysis worker found, if any.
+// routes: the song title, and the tempo read off the session's beat map
+// (analysis/beats.ts), if the worker has analysed the session.
 
-import { type Kysely, sql } from 'kysely';
+import type { Kysely } from 'kysely';
+import { regionBpm } from '../analysis/beats.js';
 import type { SessionRegion } from '../api/types.js';
 import type { Database } from './schema.js';
 
@@ -15,11 +17,7 @@ export function regionQuery(db: Kysely<Database>) {
             'songs.title as songTitle', 'regions.source', 'regions.confidence',
             'regions.confirmedBy', 'regions.confirmedAt',
         ])
-        .select(eb => eb.selectFrom('analysis')
-            .select(sql<number | null>`(analysis.data->>'bpm')::float8`.as('bpm'))
-            .whereRef('analysis.regionId', '=', 'regions.id')
-            .where('analysis.kind', '=', 'tempo')
-            .as('bpm'));
+        .select(regionBpm('regions').as('bpm'));
 }
 
 type RegionRow = Awaited<ReturnType<ReturnType<typeof regionQuery>['executeTakeFirstOrThrow']>>;

@@ -421,6 +421,21 @@ describe('session read API', () => {
             expect((await t.request('/api/regions/x/tempo', { as: 'listener' })).status).toBe(400);
             expect((await t.request(`/api/regions/${region.id}/tempo`)).status).toBe(401);
 
+            // Once the session has a beat map, tempo is read off it by the region's
+            // bounds, and the old per-region row is ignored. 150 BPM from 300 s to
+            // 420 s; three stray beats in the region at 500 s.
+            const beats = [...Array.from({ length: 301 }, (_, i) => 300 + i * 0.4), 510, 511, 512];
+            await t.db.insertInto('analysis').values({ sessionId, kind: 'beats', data: JSON.stringify({ beats, stretches: [[298, 422]] }) }).execute();
+            const mapped = await (await t.request(`/api/sessions/${sessionId}`, { as: 'listener' })).json() as SessionDetail;
+            expect(mapped.regions.map(r => [r.startSeconds, r.bpm])).toEqual([[10, null], [300, 150], [500, null]]);
+            const fromMap = await (await t.request(`/api/regions/${region.id}/tempo`, { as: 'listener' })).json() as { bpm: number, beats: number[] };
+            const r300 = mapped.regions.find(r => r.startSeconds === 300)!;
+            expect(fromMap.bpm).toBe(150);
+            expect(fromMap.beats).toEqual(beats.filter(b => b >= r300.startSeconds && b < r300.endSeconds));
+            // too few beats for a tempo, but the line still gets them
+            expect(await (await t.request(`/api/regions/${other.id}/tempo`, { as: 'listener' })).json()).toEqual({ bpm: null, beats: [510, 511, 512] });
+            await t.db.deleteFrom('analysis').where('kind', '=', 'beats').where('sessionId', '=', sessionId).execute();
+
             // wrong session, unknown resolution, signed out
             expect((await t.request(`/api/sessions/${olderId}/tracks/${track.id}/peaks/overview`, { as: 'listener' })).status).toBe(404);
             expect((await t.request(`${url}/huge`, { as: 'listener' })).status).toBe(400);

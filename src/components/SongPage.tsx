@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 import type { SongDetail } from '../../backend/src/api/types'
-import { ApiError, getSong } from '../api'
+import { ApiError, type Me, getSong } from '../api'
 import { formatBpm } from '../regions/regions'
 import { formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, takeOf } from '../songs/songs'
+import { SongAttachments } from './SongAttachments'
 import './Songs.css'
 
 export type SongPageProps = {
     songId: number,
+    me: Me,
 }
 
-export function SongPage({ songId }: SongPageProps) {
+export function SongPage({ songId, me }: SongPageProps) {
     const [song, setSong] = useState<SongDetail|null>(null);
     const [error, setError] = useState<string|null>(null);
 
@@ -36,6 +38,8 @@ export function SongPage({ songId }: SongPageProps) {
         <div className="songPage">
             <h2>{song.title}</h2>
             {song.notes && <p className="songText">{song.notes}</p>}
+
+            <SongAttachments songId={song.id} me={me} />
 
             <h3>Takes ({song.takes.length})</h3>
             {song.takes.length === 0 ? <p className="empty">No takes yet.</p> :

@@ -60,6 +60,8 @@ export function Player(props: PlayerProps) {
     const [loadError, setLoadError] = useState<string|null>(null);
     const [displayedProjectTime, setDisplayedProjectTime] = useState<ProjectTimeSeconds>(0);
     const [playing, setPlaying] = useState(false);
+    // every track is held until one that fell behind can play again
+    const [buffering, setBuffering] = useState(false);
     // overview waveforms by track file, from the peaks worker's files
     const [peaks, setPeaks] = useState<Map<string, Peaks>>(new Map());
     // track lengths from the <audio> elements' metadata, by track file
@@ -337,9 +339,12 @@ export function Player(props: PlayerProps) {
     // TODO - useRafLoop
     useLayoutEffect(() => {
         const i = setInterval(() => {
-            const { position, velocity } = props.audioSystem.query();
+            const { position } = props.audioSystem.query();
+            const playback = props.audioSystem.playback();
             setDisplayedProjectTime(position);
-            setPlaying(velocity !== 0);
+            // what the listener asked for: still "playing" while buffering
+            setPlaying(playback.playing);
+            setBuffering(playback.buffering);
         }, 100);
         return () => clearInterval(i);
     }, [props.audioSystem]);
@@ -547,7 +552,7 @@ export function Player(props: PlayerProps) {
                             <span>{bpm}</span>
                         </span>
                     </div>
-                    <Transport audioSystem={props.audioSystem} playing={playing} />
+                    <Transport audioSystem={props.audioSystem} playing={playing} buffering={buffering} />
                     <SessionBrowser
                         regions={regions}
                         markers={markers}

@@ -123,7 +123,7 @@ function App() {
         content = (
             <>
                 <p><a href="#/songs">◀ Songs</a></p>
-                <SongPage key={route.id} songId={route.id} />
+                <SongPage key={route.id} songId={route.id} me={me} />
             </>
         );
     } else if (route.kind === 'jobs' && hasRole(me, 'admin')) {

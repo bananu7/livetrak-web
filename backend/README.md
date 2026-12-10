@@ -15,6 +15,7 @@ lockfile).
 |---|---|
 | `src/db/migrations/` | Schema, as SQL. Shared with the Python analysis worker: change it only through a new migration. |
 | `src/db/schema.ts` | Kysely types for the tables (camelCase; the DB is snake_case via `CamelCasePlugin`). |
+| `src/analysis/` | Queueing analysis (`backfill.ts`), the drum-name rule (`drums.ts`), region tempo from the beat map (`beats.ts`). |
 | `src/db/jobs.ts` | Job queue protocol: enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete, fail, requeue stale. |
 | `src/auth.ts` | Better Auth: username + password (username plugin), public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
@@ -22,6 +23,7 @@ lockfile).
 | `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `songs.ts` (`GET /api/songs/:id`), `edit.ts` (edit API); `input.ts` checks request bodies. |
 | `src/mix/format.ts` | The stored mix format (v1) and its validator; see [Mixes](#mixes). |
 | `src/api/types.ts` | Response types, no runtime imports: the player imports them. |
+| `src/routes/attachments.ts`, `src/songFiles.ts` | Song attachments (sheet music, tabs): routes; accepted types, naming, storage (see [Song attachments](#song-attachments)). |
 | `src/files.ts` | Serving session files: name whitelist, path containment, Range and conditional requests. |
 | `src/users.ts`, `src/cli/users.ts` | `npm run users`: create / list / change accounts. |
 | `src/routes/uploads.ts` | Upload batches and the tus endpoint (see [Uploads](#uploads)). |
@@ -44,8 +46,11 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
-| GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beat times (seconds from the session start) the analysis worker tracked in the region, for the player's tempo line; `{ bpm: null, beats: [] }` if it hasn't measured the region |
+| GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beats (seconds from the session start) inside the region's current bounds, read off the session's beat map, for the player's tempo line; `{ bpm: null, beats: [] }` if the worker hasn't analysed the session or nobody plays there |
 | GET | `/api/songs/:id` | listener | `SongDetail`: the song, its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`; newest session first) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
+| GET | `/api/songs/:id/attachments` | listener | `SongAttachment[]`, oldest first: the song's sheet music, tabs and charts |
+| GET, HEAD | `/api/song-attachments/:id/file` | listener | The file, as a download (`Content-Disposition: attachment`) |
+| GET, HEAD | `/api/song-attachments/:id/inline` | listener | PDFs and images only (404 for the rest): the same bytes with `Content-Disposition: inline`, for the song page's preview |
 
 ### Editing
 
@@ -72,6 +77,9 @@ anything shared, notes belong to their author.
 | PATCH, DELETE | `/api/notes/:id` | `{ body?, atSeconds?, regionId? }` | Author or admin only (403) |
 | POST | `/api/sessions/:id/mixes` | `{ name, data, atSeconds?, songId?, regionId? }` | 201 `SessionMix`; 409 if another snapshot is pinned at `atSeconds` |
 | PATCH, DELETE | `/api/mixes/:id` | same fields, all optional | Templates take only `name` and `data` |
+| POST | `/api/songs/:id/attachments` | `multipart/form-data`: `file`, optional `label`, `instrument` | 201 `SongAttachment`; 413 over 50 MB, 415 for a type that isn't accepted or content that doesn't match the extension |
+| PATCH | `/api/song-attachments/:id` | `{ filename?, label?, instrument? }` | Uploader or admin only (403). A new filename must keep the extension |
+| DELETE | `/api/song-attachments/:id` | | 204; uploader or admin only. Removes the file too |
 | GET | `/api/mix-templates` | – (listener) | `MixTemplate[]` by name |
 | POST | `/api/mixes/:id/template` | `{ name }` | 201 `MixTemplate` + `unmatched` |
 | POST | `/api/sessions/:id/mixes/from-template` | `{ templateId, name?, atSeconds? }` | 201 `SessionMix` + `unmatched` |
@@ -93,7 +101,7 @@ Two marks tell the analysis what people have checked (migration `0005_golden_rej
   apart) and detaches its mixes and notes: they stay in the session with
   `regionId` null, so a song mix becomes a plain saved mix and a note keeps
   its `atSeconds`. Restoring brings back the bounds only, confirmed by whoever
-  restored it, and queues its tempo.
+  restored it.
 
 `DELETE /api/regions/:id` is still a real delete, for regions made by mistake:
 nothing is kept, so the worker may propose that span again.
@@ -114,6 +122,57 @@ be a track of that session. A template (`sessionId` null) keys them by track
 name (`Keys`), so it carries over to other sessions: saving a mix as a template
 maps file → name, applying one maps name → file (visible tracks first).
 Channels with no counterpart are dropped and listed in `unmatched`.
+
+### Song attachments
+
+Sheet music, tabs and charts attached to a song (`src/songFiles.ts`,
+`src/routes/attachments.ts`). Files go to `SONG_FILES_DIR`, a directory of
+their own on the volume, never into a session folder. Each is stored under a
+random name (a UUID); the name the uploader's browser sent is cleaned (last
+path component only, no control or text-direction characters, at most 200
+characters) and kept only in the database and in `Content-Disposition`.
+
+Uploads are one file per request, as plain `multipart/form-data`, at most
+50 MB. A declared `Content-Length` over the limit is refused before the body
+is read, and a body that runs past it is cut off mid-stream. The file is held
+in memory while it is checked (so at most ~50 MB per upload in flight).
+
+The site is public, so nothing uploaded may ever run as HTML or script on our
+origin:
+
+- **Whitelist, by extension and content.** Accepted: PDF (`%PDF-` at byte 0),
+  PNG and JPEG (magic numbers), Guitar Pro `.gp` (zip), `.gpx` (`BCFZ`/`BCFS`),
+  `.gp5`/`.gp4` (`FICHIER GUITAR PRO` header), MusicXML `.musicxml`/`.xml`
+  (UTF-8 text with a `score-partwise`/`score-timewise` element) and `.mxl`
+  (zip), MIDI `.mid`/`.midi` (`MThd`), and chord sheets `.txt .crd .cho
+  .chopro .chordpro .tab` (UTF-8 text without control characters). The
+  extension and the content must agree. HTML, SVG, scripts and everything
+  else are refused (415).
+- **The MIME type is ours.** It comes from the whitelist; the browser's
+  `Content-Type` for the part is ignored. On download the type is looked up in
+  the whitelist again, so a row with any other type is not served.
+- **Downloads** carry `Content-Disposition: attachment` (ASCII fallback plus
+  RFC 5987 `filename*`), `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action
+  'none'; frame-ancestors 'self'; sandbox`, `Cross-Origin-Resource-Policy:
+  same-origin` and `Cache-Control: private, no-cache`. Range and conditional
+  requests work as for session files.
+- **Inline** (`/inline`) exists only for PDFs and images, with the same
+  headers except `Content-Disposition: inline`. PDFs go without the CSP's
+  `sandbox` keyword, since browsers' PDF viewers refuse a sandboxed document;
+  a PDF is not HTML, and with the fixed type and `nosniff` it can't script our
+  origin. A text file containing HTML is `text/plain`, download only. A file
+  that is valid as two types (a PDF with HTML inside) is only ever served as
+  the one type its extension and magic number gave it.
+- **Renaming** keeps the extension, so a checked `.pdf` can't become `.html`.
+- **Writes are same-origin only.** POST, PATCH and DELETE need an `Origin`
+  header equal to `PUBLIC_URL`'s origin (403 otherwise). The session cookie is
+  `SameSite=Lax` already; this also covers sibling subdomains, since a
+  multipart POST needs no CORS preflight.
+
+Deleting a song deletes its attachment rows; their files, and leftovers of
+interrupted uploads, are removed by the hourly cleanup in the server process
+once they are an hour old.
 
 ### Files
 
@@ -152,6 +211,7 @@ is closed when the client disconnects.
 | `DATABASE_URL` | e.g. `postgres://livetrak:…@postgres.postgres.svc.cluster.local:5432/livetrak` |
 | `SESSION_ROOT` | directory holding the session folders, i.e. `BAIT/` on the volume |
 | `UPLOAD_DIR` | staging directory for uploads, on the same volume as `SESSION_ROOT` (e.g. `/data/.livetrak-uploads`) |
+| `SONG_FILES_DIR` | optional: where song attachments are stored. Default: `.livetrak-song-files` next to `UPLOAD_DIR` (e.g. `/data/.livetrak-song-files`), created at startup, so the deployment needs no change |
 | `AUTH_SECRET` | at least 32 random characters; signs session cookies |
 | `PUBLIC_URL` | the site's public `https://` URL |
 | `PORT` | default 8080 |
@@ -242,7 +302,8 @@ Per folder (`YYMMDD_HHMMSS`; anything else, and folders without track files, is 
 ## Analysis
 
 The analysis worker (`worker/`, Python) takes `analyze-session` jobs from the
-queue and writes peaks, auto song regions and tempo to the database.
+queue and writes peaks, auto song regions and the session's beat map to the
+database.
 
 It finds the songs on the drums, so **only sessions with a drum track are
 queued**: one whose name the worker's rule recognises ("Kick", "SN top", "OH L",
@@ -257,14 +318,27 @@ after the worker changes:
 kubectl exec $B -- node dist/cli/analyze.js                 # every session not analysed yet (priority 0)
 kubectl exec $B -- node dist/cli/analyze.js --folder 261206_104345 --force   # redo one
 kubectl exec $B -- node dist/cli/analyze.js --without-drums  # also sessions with no drum track named
-kubectl exec $B -- node dist/cli/analyze.js --tempo          # tempo for regions that have none
+kubectl exec $B -- node dist/cli/analyze.js --beats          # analysed sessions that have no beat map yet
 ```
 
 A session counts as analysed once the worker wrote its `analysis-run` row.
 
-Drawing a region or changing its bounds (a split, a merge, a dragged edge)
-queues a `region-tempo` job (priority 20) for just that region, since
-`analyze-session` only measures the auto regions it creates.
+### Tempo
+
+The worker tracks every beat of a session once (one `beats` row per session).
+A region's tempo is a query over that row, computed on read
+(`src/analysis/beats.ts`): the beats between the region's start and end, and
+BPM = 60 / the median interval between them (null with fewer than 5 beats).
+It is what `SessionRegion.bpm`, the takes on song pages and
+`GET /api/regions/:id/tempo` return. Drawing a region or changing its bounds
+(a split, a merge, a dragged edge) therefore queues nothing: the next read
+has the new tempo.
+
+Sessions analysed before the beat map existed have a `tempo` row per region
+instead, measured over the bounds the region had then. Those are still served
+for a session until it has a beat map, and ignored after. `analyze --beats`
+queues exactly those sessions (priority 0); like any re-analysis it also
+replaces the session's unreviewed auto regions.
 
 ## Uploads
 

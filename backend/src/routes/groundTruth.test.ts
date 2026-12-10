@@ -3,7 +3,6 @@ import type {
     RejectedRegion, SessionDetail, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionSummary, Song, SongDetail,
 } from '../api/types.js';
 import type { Role } from '../db/schema.js';
-import { queueMissingRegionTempo } from '../analysis/regionTempo.js';
 import { mix } from '../test/mix.js';
 import { createTestApp, type TestApp } from '../test/app.js';
 
@@ -153,9 +152,6 @@ describe('ground truth', () => {
             expect(rejected.map(r => r.id)).not.toContain(auto.id);
             const row = await t.db.selectFrom('regions').select(['rejectedAt', 'rejectedBy']).where('id', '=', auto.id).executeTakeFirstOrThrow();
             expect(row).toEqual({ rejectedAt: null, rejectedBy: null });
-            // back in play: its tempo gets measured
-            const jobs = await t.db.selectFrom('jobs').select(['type', 'dedupeKey']).execute();
-            expect(jobs).toEqual([{ type: 'region-tempo', dedupeKey: `region-tempo:${auto.id}` }]);
         });
 
         it('still deletes for real, rejected or not', async () => {
@@ -165,14 +161,15 @@ describe('ground truth', () => {
             expect(await t.db.selectFrom('regions').select('id').where('id', '=', r.id).executeTakeFirst()).toBeUndefined();
         });
 
-        it('leaves rejected regions out of the tempo backfill', async () => {
+        it('has no tempo and is in no song take while rejected', async () => {
+            const song = await json<Song>(await send('POST', '/api/songs', { title: 'Rejected take' }), 201);
             const r = await region(1400, 1500);
+            expect((await send('PATCH', `/api/regions/${r.id}`, { songId: song.id })).status).toBe(200);
+            expect((await t.request(`/api/regions/${r.id}/tempo`, { as: 'listener' })).status).toBe(200);
             expect((await send('POST', `/api/regions/${r.id}/reject`)).status).toBe(204);
-            await t.db.deleteFrom('jobs').execute();
-            await queueMissingRegionTempo(t.db);
-            const keys = (await t.db.selectFrom('jobs').select('dedupeKey').execute()).map(j => j.dedupeKey);
-            expect(keys.length).toBeGreaterThan(0);
-            expect(keys).not.toContain(`region-tempo:${r.id}`);
+            expect((await t.request(`/api/regions/${r.id}/tempo`, { as: 'listener' })).status).toBe(404);
+            const d = await json<{ takes: { regionId: number }[] }>(await t.request(`/api/songs/${song.id}`, { as: 'listener' }), 200);
+            expect(d.takes.map(x => x.regionId)).not.toContain(r.id);
         });
 
         it("can't hold a song label while rejected (database constraint)", async () => {
