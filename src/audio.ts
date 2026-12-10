@@ -1,6 +1,10 @@
 import { TimingObject, ITimingObject } from 'timing-object';
 import { setTimingsrc } from 'timingsrc';
 import { AdvancedReverb, createReverb } from './audio/reverb';
+import {
+    BufferEvent, BufferState, StallReport, bufferStep, initialBufferState, isBuffering,
+    loadWaitForAllTracks, saveWaitForAllTracks, trackNotReady, wantsPlayback,
+} from './player/bufferSync';
 
 export type AudioCommand = {
     position?: number;
@@ -45,6 +49,20 @@ export type FxChannelController = SimpleChannelController & {
 
 export type Deleter = () => void;
 
+// What the listener asked for, and whether the tracks are being held for one
+// that can't keep up ("Wait for all tracks").
+export type PlaybackStatus = {
+    // play was pressed; still true while buffering
+    playing: boolean,
+    buffering: boolean,
+}
+
+// How often the tracks' readiness is checked while playing, on top of the
+// <audio> events that trigger a check right away.
+const BUFFER_CHECK_MS = 100;
+// <audio> events after which a track's readiness may have changed
+const READINESS_EVENTS = ['waiting', 'stalled', 'canplay', 'canplaythrough', 'playing', 'seeking', 'seeked', 'error', 'ended'];
+
 export class AudioSystem {
     audioContext: AudioContext;
     timingObject: ITimingObject;
@@ -60,6 +78,16 @@ export class AudioSystem {
     private soloNodes = new Map<number, GainNode>();
     private soloedChannels = new Set<number>();
     private nextChannelId = 0;
+
+    // "Wait for all tracks" (player/bufferSync.ts): the <audio> elements in
+    // use, by track name, and the state machine that holds them all while one
+    // is short of data.
+    private tracks = new Map<HTMLAudioElement, string>();
+    private buffer: BufferState = initialBufferState(loadWaitForAllTracks());
+    private bufferTimer: ReturnType<typeof setInterval> | null = null;
+    // the tracks that weren't ready when the current hold began
+    private stalledTracks: string[] = [];
+    private stallListeners = new Set<(stall: StallReport) => void>();
 
     constructor() {
         console.log("[audio] Creating new AudioSystem");
@@ -131,7 +159,9 @@ export class AudioSystem {
     makeAudio (elem: HTMLAudioElement, name: string, stereo = false): [ChannelController, Deleter] {
         console.log(`[audio] Making audio ${name}`);
         const deleteTimingsrc = setTimingsrc(elem, this.timingObject);
-        
+        this.tracks.set(elem, name);
+        READINESS_EVENTS.forEach(e => elem.addEventListener(e, this.checkTracks));
+
         // L-12 routing notes from reddit:
         /*
         TL;DR EFX are driven globally from individual channels' volumes in the MASTER mix
@@ -190,6 +220,10 @@ export class AudioSystem {
             this.soloedChannels.delete(channelId);
             this.updateSoloGains();
             deleteTimingsrc();
+            READINESS_EVENTS.forEach(e => elem.removeEventListener(e, this.checkTracks));
+            this.tracks.delete(elem);
+            // it may have been the one everything was waiting for
+            this.checkTracks();
         };
 
         const controller: ChannelController = {
@@ -310,8 +344,98 @@ export class AudioSystem {
         this.audioContext.resume();
     }
 
+    // Play, pause (velocity) and seek (position). While the tracks are held
+    // for buffering, play is already what will happen next, so it isn't
+    // passed on: they start together once all can play.
     update(command: AudioCommand) {
+        const now = performance.now();
+        const held = isBuffering(this.buffer);
+        if (command.position !== undefined)
+            this.dispatch({ type: 'seek', now });
+        if (command.velocity !== undefined)
+            this.dispatch(command.velocity !== 0 ? { type: 'play' } : { type: 'pause', now });
+        if (held && command.velocity) {
+            if (command.position !== undefined)
+                this.timingObject.update({ position: command.position });
+            return;
+        }
         this.timingObject.update(command);
+    }
+
+    playback(): PlaybackStatus {
+        return { playing: wantsPlayback(this.buffer), buffering: isBuffering(this.buffer) };
+    }
+
+    get waitForAllTracks(): boolean {
+        return this.buffer.enabled;
+    }
+
+    // The "Wait for all tracks" toggle, remembered in this browser.
+    setWaitForAllTracks(enabled: boolean) {
+        saveWaitForAllTracks(enabled);
+        this.dispatch({ type: 'setEnabled', enabled, now: performance.now() });
+    }
+
+    // Called each time a hold ends, with which tracks caused it and how long
+    // it lasted. Returns the function that unsubscribes.
+    onStall(listener: (stall: StallReport) => void): () => void {
+        this.stallListeners.add(listener);
+        return () => { this.stallListeners.delete(listener); };
+    }
+
+    private notReadyTracks(): string[] {
+        const names: string[] = [];
+        for (const [elem, name] of this.tracks) {
+            const snapshot = {
+                readyState: elem.readyState,
+                seeking: elem.seeking,
+                ended: elem.ended,
+                failed: elem.error !== null,
+                currentTime: elem.currentTime,
+                duration: elem.duration,
+            };
+            if (trackNotReady(snapshot))
+                names.push(name);
+        }
+        return names;
+    }
+
+    // An arrow function: it is also the <audio> elements' event listener.
+    private checkTracks = () => {
+        if (!wantsPlayback(this.buffer))
+            return;
+        this.dispatch({ type: 'observe', now: performance.now(), notReady: this.notReadyTracks().length });
+    };
+
+    private dispatch(event: BufferEvent) {
+        const step = bufferStep(this.buffer, event);
+        this.buffer = step.state;
+        for (const action of step.actions) {
+            if (action === 'hold') {
+                this.stalledTracks = this.notReadyTracks();
+                console.log(`[audio] Buffering: waiting for ${this.stalledTracks.join(', ')}`);
+                // back to where the track fell behind (or to the seek's target)
+                const position = Math.max(0, this.timingObject.query().position - (step.rewindMs ?? 0) / 1000);
+                this.timingObject.update({ position, velocity: 0 });
+            } else {
+                // every track starts from the one position they were held at
+                this.timingObject.update({ velocity: 1 });
+            }
+        }
+        if (step.stall) {
+            const report: StallReport = { tracks: this.stalledTracks, trackCount: this.tracks.size, ...step.stall };
+            this.stalledTracks = [];
+            this.stallListeners.forEach(l => l(report));
+        }
+
+        // readiness is only watched while the listener wants playback
+        const watch = wantsPlayback(this.buffer) && this.buffer.enabled;
+        if (watch && this.bufferTimer === null) {
+            this.bufferTimer = setInterval(this.checkTracks, BUFFER_CHECK_MS);
+        } else if (!watch && this.bufferTimer !== null) {
+            clearInterval(this.bufferTimer);
+            this.bufferTimer = null;
+        }
     }
 
     query(): AudioState {
