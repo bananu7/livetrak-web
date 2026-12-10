@@ -209,6 +209,44 @@ export type MixTemplate = {
     updatedAt: string,
 };
 
+// --- Mixes of other sessions -------------------------------------------------
+// A mix saved in another session can be loaded into this session's mixer:
+// channels go by track name (trimmed, case ignored), whatever the tracks'
+// order and files. Reading only; nothing is saved.
+
+// what didn't carry over, as track names
+export type MixSourceUnmatched = {
+    // channels of the mix with no track of that name in this session
+    mixOnly: string[],
+    // visible tracks of this session the mix has nothing for
+    sessionOnly: string[],
+};
+
+// GET /api/sessions/:id/mix-sources -> MixSource[]: the mixes of other
+// sessions with at least one channel for a track of this one. Mixes with every
+// channel matched first, then by the source session's date and the mix's last
+// change, newest first.
+export type MixSource = {
+    id: number,
+    name: string,
+    session: { id: number, folder: string, title: string | null, recordedAt: string | null },
+    // for a song's mix
+    songTitle: string | null,
+    authorName: string | null,
+    updatedAt: string,
+    // channels of the mix with a track of the same name here, out of all its channels
+    matched: number,
+    total: number,
+    unmatched: MixSourceUnmatched,
+};
+
+// GET /api/sessions/:id/mix-sources/:mixId: that mix with its channels keyed
+// by this session's track files; the ones without a track here are left out.
+export type MixSourceData = {
+    data: MixData,
+    unmatched: MixSourceUnmatched,
+};
+
 // --- Edit API request bodies (editor role) -------------------------------------
 
 // PATCH /api/sessions/:id
