@@ -4,7 +4,10 @@
   justify-items: center;
   gap: 20px;
 
-  grid-template-rows:270px 50px 50px 300px 100px;
+  /* knobs, lamp, solo/mute, fader, name. With the gaps the rows come to
+     780px, the mixer's height: the name sits under the channel's 750px box.
+     Any taller and the mixer scrolls up and down. */
+  grid-template-rows:270px 50px 50px 300px 30px;
 
   width: 100px;
   height: 750px;
@@ -17,6 +20,14 @@
   user-select: none;
   border-left: 1px solid #999;
   border-right: 1px solid #999;
+}
+
+/* one line, so a long name can't make the mixer taller */
+.channel .channelName {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .channel .fader {

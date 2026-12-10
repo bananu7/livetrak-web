@@ -24,7 +24,6 @@ export type SessionBrowserProps = {
     songMix: { regionId: number, modified: boolean } | null,
     onSelectRegion: (r: SessionRegion) => void,
     onSeek: (time: number) => void,
-    onAddRegion: () => Promise<void>,
     onSaveMix: (r: SessionRegion) => Promise<void>,
     onRevertMix: () => void,
     onRemoveMix: (r: SessionRegion) => Promise<void>,
@@ -108,11 +107,9 @@ function SongsTab(props: TabProps) {
                     </div>
                 )}
             </div>
-            {(unreviewed > 0 || props.canEdit) &&
+            {unreviewed > 0 &&
                 <div className="foot">
-                    <span>{unreviewed > 0 && `${unreviewed} not reviewed`}</span>
-                    {props.canEdit &&
-                        <button className="btn" disabled={props.busy} onClick={() => props.run(props.onAddRegion)}>Add song at playhead</button>}
+                    <span>{unreviewed} not reviewed</span>
                 </div>}
             {props.canEdit && props.rejected.length > 0 &&
                 <details className="rejected">

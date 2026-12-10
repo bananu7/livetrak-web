@@ -57,6 +57,19 @@ export function followPlayhead(view: TimelineView | undefined, time: number, reg
     return r ? { kind: 'select', regionId: r.id } : { kind: 'whole' };
 }
 
+// Where the playhead is, for a message that is about that place
+export type PlayheadSpot = { time: number, playing: boolean, regionId: number | null };
+
+// Whether a message about where the playhead was ("the playhead is inside
+// Paranoid") is out of date: the playhead is in another song or gap now, or
+// it was put somewhere else while stopped. Playing on inside the same song
+// keeps it, or it would be gone before anyone read it.
+export function playheadLeft(was: PlayheadSpot, now: PlayheadSpot): boolean {
+    if (now.regionId !== was.regionId)
+        return true;
+    return !was.playing && !now.playing && now.time !== was.time;
+}
+
 export type NotesItem =
     | { kind: 'note', key: string, time: number | null, note: SessionNote, region: SessionRegion | null }
     | { kind: 'marker', key: string, time: number, index: number };
