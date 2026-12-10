@@ -31,8 +31,6 @@ export type RegionPanelProps = {
         // ...with changes not saved yet
         modified: boolean,
     },
-    songMixesOn: boolean,
-    onSongMixesOn: (on: boolean) => void,
     onSaveSongMix: (region: SessionRegion) => Promise<void>,
     onRemoveSongMix: (region: SessionRegion) => Promise<void>,
     onRevertSongMix: () => void,
@@ -159,10 +157,6 @@ export function RegionPanel(props: RegionPanelProps) {
                     ? <span>No song regions yet{props.canEdit ? '' : ' - they appear once the session is analysed'}.</span>
                     : <span>{props.regions.length} regions{unreviewed > 0 && `, ${unreviewed} not reviewed`}</span>}
                 {props.canEdit && <button disabled={busy} onClick={addRegion}>Add region at playhead</button>}
-                <label className="songMixesToggle" title="Switch the mixer to each song's saved mix while it plays">
-                    <input type="checkbox" checked={props.songMixesOn} onChange={e => props.onSongMixesOn(e.target.checked)} />
-                    Song mixes
-                </label>
             </div>
 
             {r &&
@@ -189,8 +183,8 @@ export function RegionPanel(props: RegionPanelProps) {
                         <span>
                             {mix.saved
                                 ? <>Song mix saved{mix.saved.authorName && ` by ${mix.saved.authorName}`}, {new Date(mix.saved.updatedAt).toLocaleDateString()}
-                                    {mix.playing ? (mix.modified ? ' - playing, with unsaved changes' : ' - playing') : props.songMixesOn ? '' : ' - song mixes are off'}</>
-                                : 'No song mix: the mixer stays as it is for this song'}
+                                    {mix.playing ? (mix.modified ? ' - playing, with unsaved changes' : ' - playing') : ''}</>
+                                : 'No song mix: the mixer carries on as it is'}
                         </span>
                         {props.canEdit && (!mix.saved || mix.modified || !mix.playing) &&
                             <button disabled={busy} onClick={() => run(() => props.onSaveSongMix(r))}

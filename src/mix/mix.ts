@@ -99,17 +99,17 @@ export type SongMix = {
 // The song mix to use with the playhead in region `playingId` (null: in no
 // region). `prev` carries on (with its unsaved changes) while the playhead
 // stays in the same song and its mix is the same one; entering another song
-// starts from that song's saved mix; a region without a mix, a gap, or song
-// mixes turned off give null: the mixer goes back to the free mix.
+// starts from that song's saved mix; a region without a mix or a gap give
+// null: the mixer carries on with the free mix (which the player sets to
+// whatever the mixer had, so one song's mix carries over to the next).
 export function nextSongMix(
     prev: SongMix | null,
     playingId: number | null,
-    enabled: boolean,
     mixes: Map<number, SessionMix>,
     files: string[],
     free: MixData,
 ): SongMix | null {
-    if (!enabled || playingId === null)
+    if (playingId === null)
         return null;
     const mix = mixes.get(playingId);
     if (!mix)

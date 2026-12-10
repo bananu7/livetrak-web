@@ -69,32 +69,31 @@ describe('mix', () => {
         const free = defaultMix(files);
         const mixes = regionMixes([mix(1, 10, loud(files)), mix(2, 20, loud(files))]);
 
-        it('is none outside songs, in songs without a mix, or when turned off', () => {
-            expect(nextSongMix(null, null, true, mixes, files, free)).toBeNull();
-            expect(nextSongMix(null, 30, true, mixes, files, free)).toBeNull();
-            expect(nextSongMix(null, 10, false, mixes, files, free)).toBeNull();
+        it('is none outside songs or in songs without a mix', () => {
+            expect(nextSongMix(null, null, mixes, files, free)).toBeNull();
+            expect(nextSongMix(null, 30, mixes, files, free)).toBeNull();
         });
 
         it("starts from a song's saved mix", () => {
-            const s = nextSongMix(null, 10, true, mixes, files, free);
+            const s = nextSongMix(null, 10, mixes, files, free);
             expect(s).toMatchObject({ regionId: 10, mixId: 1 });
             expect(s?.current.channels['A.m4a'].volumeDb).toBe(6);
             expect(s?.current).toBe(s?.saved);
         });
 
         it('keeps unsaved changes within the song, and drops them in the next one', () => {
-            const s = nextSongMix(null, 10, true, mixes, files, free)!;
+            const s = nextSongMix(null, 10, mixes, files, free)!;
             const changed = { ...s, current: defaultMix(files) };
-            expect(nextSongMix(changed, 10, true, mixes, files, free)).toBe(changed);
-            const next = nextSongMix(changed, 20, true, mixes, files, free);
+            expect(nextSongMix(changed, 10, mixes, files, free)).toBe(changed);
+            const next = nextSongMix(changed, 20, mixes, files, free);
             expect(next).toMatchObject({ regionId: 20, mixId: 2 });
             expect(next?.current.channels['A.m4a'].volumeDb).toBe(6);
         });
 
         it('reloads when the region gets a different mix', () => {
-            const s = nextSongMix(null, 10, true, mixes, files, free)!;
+            const s = nextSongMix(null, 10, mixes, files, free)!;
             const replaced = regionMixes([mix(5, 10, free)]);
-            expect(nextSongMix(s, 10, true, replaced, files, free)).toMatchObject({ mixId: 5 });
+            expect(nextSongMix(s, 10, replaced, files, free)).toMatchObject({ mixId: 5 });
         });
     });
 });

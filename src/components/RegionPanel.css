@@ -87,10 +87,3 @@
     gap: 8px;
     color: #9bd;
 }
-
-.regionPanel .songMixesToggle {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-}
