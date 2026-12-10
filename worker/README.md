@@ -73,6 +73,102 @@ select 'analyze-session', jsonb_build_object('sessionId', id), 0, 'analyze-sessi
 on conflict (dedupe_key) where status in ('queued', 'running') do nothing;
 ```
 
+## Evaluation harness
+
+`python -m livetrak_worker.evaluate` runs the segmentation on the **golden** sessions (the ones a person vouched for in the player: `sessions.golden_at`) and scores what it proposes against what the person tagged. Use it before and after any change to the pipeline or its parameters.
+
+It never writes to the database:
+
+- The pipeline runs against `evaluate.RecordingStore`, an in-memory `Store` built from the truth. It holds no connection and only records what the job would have stored.
+- The database is read only to load the truth, with the module's own SELECTs, on a connection whose transactions are all `READ ONLY` (`evaluate.read_only_connection`), so Postgres itself refuses a write. `PgStore` is never constructed.
+
+A golden session starts from nothing in the harness: the pipeline proposes as it would for a fresh upload, with none of the person's regions in its way.
+
+### Running it on a laptop
+
+1. **Export the truth** once, from the live database (a port-forward is enough; read only):
+
+   ```sh
+   DATABASE_URL=postgres://... .venv/bin/python -m livetrak_worker.evaluate --export truth.json
+   ```
+
+   The file holds everything a run needs: the golden sessions with their tracks, markers and regions (rejected ones too) and the song titles. Add `--include-labelled` to also export sessions that aren't golden but have song-tagged regions; they're never evaluated, only there for a song identifier to learn from. `truth*.json` is git-ignored: it names sessions and songs.
+
+2. **Copy the session folders** it lists, with their track files, under one directory (the same layout as `SESSION_ROOT` on the server: `<root>/<sessions.folder>/<tracks.file>`).
+
+3. **Run**:
+
+   ```sh
+   .venv/bin/python -m livetrak_worker.evaluate --truth truth.json --session-root ~/livetrak-sessions
+   ```
+
+   It prints a table (a row per session and the total) and writes everything to a results file: `eval-results/<UTC time>.json`, or `--out FILE`. The first run decodes every track once (about as long as the job's peaks step); the loudness envelopes are cached, so later runs take seconds.
+
+4. **Change something and compare**:
+
+   ```sh
+   .venv/bin/python -m livetrak_worker.evaluate --truth truth.json --session-root ~/livetrak-sessions \
+       --param merge_gap_seconds=5 --param min_span_seconds=60 --out eval-results/try.json
+   .venv/bin/python -m livetrak_worker.evaluate --compare eval-results/baseline.json eval-results/try.json
+   ```
+
+   `--compare` prints which parameters and pipeline versions differ, then every total metric before, after and the difference, and a line per session.
+
+Without `--truth`, the truth is read from `DATABASE_URL` on each run (still read only), and `--session-root` defaults to `SESSION_ROOT`.
+
+| option | |
+|---|---|
+| `--sessions FOLDER ...` | only these golden sessions; default: all |
+| `--truth FILE` | truth file from `--export`; otherwise `DATABASE_URL` |
+| `--export FILE` | write the truth file and stop (`--sessions` limits the golden sessions, `--include-labelled` adds training sessions) |
+| `--session-root DIR` | where the session folders are; default `SESSION_ROOT` |
+| `--param KEY=VALUE` | override a field of `segment.Params`; repeatable |
+| `--cache-dir DIR`, `--no-cache` | feature cache; default `$XDG_CACHE_HOME/livetrak-worker/features` (`~/.cache/...`) |
+| `--full` | run the whole job in memory (peaks and beat map too, no cache): slow, same regions |
+| `--identifier NAME` | score a registered song identifier |
+| `--out FILE`, `--results-dir DIR` | results JSON; default a timestamped file in `eval-results/` |
+| `--compare A B` | compare two results files and stop |
+
+Exit status 2 means the truth has no golden session.
+
+### Feature cache
+
+Segmentation only needs each track's 0.5 s loudness envelope, the track names and the markers, so that envelope is what's cached: one `.npz` per track under `<cache>/<session folder>/`. An entry is used only for the file it was computed from (same name, size and modification time) and the same `evaluate.FEATURE_VERSION` and frame length; anything else is computed again and replaced. Bump `FEATURE_VERSION` when the envelope would come out differently.
+
+### From Python
+
+For a parameter search, call `run` in a loop with one `FeatureCache`; only the first call touches audio:
+
+```python
+import dataclasses
+from livetrak_worker import evaluate, segment
+
+truth = evaluate.read_truth(Path("truth.json"))
+cache = evaluate.FeatureCache(evaluate.default_cache_dir())
+for gap in (4, 6, 8, 10):
+    params = dataclasses.replace(segment.Params(), merge_gap_seconds=gap)
+    results = evaluate.run(truth.golden, params, session_root="~/livetrak-sessions", cache=cache)
+    print(gap, results.total["regions"]["f"], results.total["boundaries"]["5"]["both"]["f"])
+```
+
+`run(sessions, params, *, session_root, cache, training, identifier, full) -> Results`: `results.total` and `results.sessions[i].metrics` have the layout of the results file (`results.to_json()`); `results.sessions[i].golden` / `.predicted` say what each region was counted as. The harness calls `jobs.segment_tracks`, the same function the job's step 2 calls, so it can't drift from production.
+
+### What is measured
+
+The module docstring of `evaluate.py` is the precise definition; in short, with `G` the session's golden regions (every region that isn't rejected), `R` its rejected ones and `P` the proposals:
+
+- **Boundaries**, within ±5 s and ±10 s, starts and ends separately: predicted and golden times are paired one to one, no further apart than the tolerance (inclusive), as many pairs as possible. Precision = pairs / |P|, recall = pairs / |G|, F their harmonic mean. `both` adds the start and end counts up.
+- **Region matching**: pairs with IoU ≥ 0.5, taken best first, each region in at most one pair. Precision, recall and F as above; also the mean IoU and the mean start and end error of the pairs.
+- **Each golden region** is one of: `matched`; `split` (two or more proposals lie at least half inside it); `glued` (at least half of it lies inside a proposal that also holds at least half of another golden region); `missed` (anything else, including a song found with hopeless bounds).
+- **Each proposal** is one of: `matched`; `glued` (holds at least half of two or more golden regions); `fragment` (at least half inside one golden region); `invented_rejected` (IoU ≥ 0.5 with a rejected region: the pipeline proposed what a person judged not a song); `misbounded` (overlaps a golden region, none of the above); `invented` (overlaps no golden region).
+- The kinds are checked in that order, so the counts add up to |G| and |P|. Matched comes first: a proposal that swallows a long and a short song can still match the long one, and then only the short one counts as glued.
+- A ratio with nothing in its denominator is `null` in the file and "n/a" on screen (precision with no proposals, recall with no golden regions).
+- **Totals** add the counts up over the sessions and compute the ratios from the sums, so a session with many songs weighs more.
+
+### Song identification
+
+Nothing identifies songs yet, so those metrics read "n/a". The interface is in place: an identifier implements `evaluate.SongIdentifier` (`fit(training_sessions, session_root)`, `identify(blind_session, regions) -> [Guess(song_id | None, confidence)]`) and is registered with `evaluate.register_identifier(name, factory)`. The harness enforces leave-one-session-out itself: for each tested session it builds a new identifier, fits it on every other session of the truth, and shows it the tested session without regions or songs (`BlindSession`). It reports top-1 accuracy, the same over songs that occur in the training sessions, and coverage and accuracy per confidence threshold 0.0 … 0.9; once over the predicted bounds of the matched regions, once over the golden bounds (the identifier apart from the segmentation).
+
 ## Environment
 
 | variable | default | |
@@ -122,6 +218,7 @@ The tests need ffmpeg but no database; the pipeline tests use an in-memory `Fake
 - `test_tempo.py`: chunk planning for the beat map, and joining chunks and stretches.
 - `test_pipeline.py`: a synthetic three-track session, encoded to m4a, through the whole job, including re-runs alongside manual, confirmed and rejected regions, and the beat map giving each song (and each half of a split) its tempo.
 - `test_main.py`: job outcome → complete, fail or release.
+- `test_evaluate.py`: the evaluation harness: every metric count on hand-built regions, the truth file round trip, the database loader issuing only SELECTs (against a fake connection), the recording store, feature cache hits and invalidation, whole runs and the command line on synthetic envelopes, and one run on the encoded session of `test_pipeline.py` (segmentation step and whole job giving the same regions).
 
 ## Not done yet (extension points)
 

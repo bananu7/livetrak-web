@@ -1,3 +1,6 @@
 .venv/
 __pycache__/
 .pytest_cache/
+# the evaluation harness: results of local runs, truth exports (song titles, session names)
+eval-results/
+truth*.json
