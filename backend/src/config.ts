@@ -1,7 +1,6 @@
 // Environment configuration, read once at startup.
 
-import { dirname, join, resolve } from 'node:path';
-import { defaultSongFilesDir } from './songFiles.js';
+import { defaultSongCoversDir, defaultSongFilesDir } from './songFiles.js';
 
 // What anything that talks to the database through Better Auth needs: the
 // server, and the users script.
@@ -62,7 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         uploadDir,
         songFilesDir: env.SONG_FILES_DIR || defaultSongFilesDir(uploadDir),
         migrateOnStart: env.MIGRATE_ON_START !== '0',
-        songCoversDir: env.SONG_COVERS_DIR || join(dirname(resolve(uploadDir)), '.livetrak-song-covers'),
+        songCoversDir: env.SONG_COVERS_DIR || defaultSongCoversDir(uploadDir),
         metadataContact,
     };
 }

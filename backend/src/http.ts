@@ -30,7 +30,7 @@ export type AppDeps = {
     // for looking songs up on MusicBrainz and fetching covers; null when
     // METADATA_CONTACT isn't set, and those endpoints then answer 503
     metadata: Metadata | null,
-    // where song attachments are stored; default: next to uploadDir (defaultSongFilesDir)
+    // where song attachments are stored; default: inside uploadDir (defaultSongFilesDir)
     songFilesDir?: string,
 };
 

@@ -377,13 +377,13 @@ is closed when the client disconnects.
 | `DATABASE_URL` | e.g. `postgres://livetrak:…@postgres.postgres.svc.cluster.local:5432/livetrak` |
 | `SESSION_ROOT` | directory holding the session folders, i.e. `BAIT/` on the volume |
 | `UPLOAD_DIR` | staging directory for uploads, on the same volume as `SESSION_ROOT` (e.g. `/data/.livetrak-uploads`) |
-| `SONG_FILES_DIR` | optional: where song attachments are stored. Default: `.livetrak-song-files` next to `UPLOAD_DIR` (e.g. `/data/.livetrak-song-files`), created at startup, so the deployment needs no change |
+| `SONG_FILES_DIR` | optional: where song attachments are stored. Default: `song-files` inside `UPLOAD_DIR` (e.g. `/data/.livetrak-uploads/song-files`), created at startup. Inside, because that is the directory the deployment gives to the backend's user, so the deployment needs no change; the staging cleanup only removes batch directories (named by a number) |
 | `AUTH_SECRET` | at least 32 random characters; signs session cookies |
 | `PUBLIC_URL` | the site's public `https://` URL |
 | `PORT` | default 8080 |
 | `MIGRATE_ON_START` | `0` to skip migrations at startup |
 | `METADATA_CONTACT` | optional: a URL or email address MusicBrainz can reach the operator at, sent in the User-Agent of metadata lookups. Unset = MusicBrainz search and cover downloads are off (503) |
-| `SONG_COVERS_DIR` | optional: cache for downloaded song covers. Default `<parent of UPLOAD_DIR>/.livetrak-song-covers` (same volume); created at start |
+| `SONG_COVERS_DIR` | optional: cache for downloaded song covers. Default `song-covers` inside `UPLOAD_DIR` (same volume, same reason as `SONG_FILES_DIR`); created at start |
 | `TRUSTED_PROXIES` | optional, comma-separated IPs/CIDRs of proxies in front of Traefik (see below) |
 
 `npm run users` needs only `DATABASE_URL`, `AUTH_SECRET` and `PUBLIC_URL`.
