@@ -219,9 +219,14 @@ the worker changes:
 ```sh
 kubectl exec $B -- node dist/cli/analyze.js                 # every session not analysed yet (priority 0)
 kubectl exec $B -- node dist/cli/analyze.js --folder 261206_104345 --force   # redo one
+kubectl exec $B -- node dist/cli/analyze.js --tempo          # tempo for regions that have none
 ```
 
 A session counts as analysed once the worker wrote its `analysis-run` row.
+
+Drawing a region or changing its bounds (a split, a merge, a dragged edge)
+queues a `region-tempo` job (priority 20) for just that region, since
+`analyze-session` only measures the auto regions it creates.
 
 ## Uploads
 
