@@ -112,7 +112,7 @@ export class AudioSystem {
 
                 const meter = document.getElementById(id);
                 if (meter)
-                    meter.style.height = `${volume}%`;
+                    meter.style.height = `${Math.min(volume, 100)}%`;
             }
             frame = requestAnimationFrame(calculateVolume);
         };
