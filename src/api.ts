@@ -120,8 +120,16 @@ export function getRegionTempo(id: number): Promise<RegionTempo> {
     return request(`/api/regions/${id}/tempo`);
 }
 
+// Bounded so a request stuck in the browser's connection queue surfaces as
+// an error the editor can show, instead of "Saving…" forever.
+const SAVE_TIMEOUT_MS = 30_000;
+
 export function saveTracks(sessionId: number, body: TrackListPut): Promise<SessionTrack[]> {
-    return request(`/api/sessions/${sessionId}/tracks`, { method: 'PUT', body: JSON.stringify(body) });
+    return request(`/api/sessions/${sessionId}/tracks`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
+    });
 }
 
 // --- uploads (editors) ------------------------------------------------------
