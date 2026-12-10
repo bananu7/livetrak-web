@@ -8,6 +8,8 @@ import type { Database } from './schema.js';
 export function regionQuery(db: Kysely<Database>) {
     return db.selectFrom('regions')
         .leftJoin('songs', 'songs.id', 'regions.songId')
+        // rejected ("not a song") regions are in no normal read
+        .where('regions.rejectedAt', 'is', null)
         .select([
             'regions.id', 'regions.startSeconds', 'regions.endSeconds', 'regions.songId',
             'songs.title as songTitle', 'regions.source', 'regions.confidence',

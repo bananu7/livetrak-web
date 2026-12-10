@@ -1,8 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import type { SessionRegion, Song } from '../../backend/src/api/types';
-import { createRegion, createSong, deleteRegion, patchRegion } from '../api';
+import { createRegion, createSong, deleteRegion, patchRegion, rejectRegion } from '../api';
 import { formatProjectTime } from '../zoom/formatProjectTime';
-import { canSplit, findSong, isUnreviewed, nextRegion, regionLabel } from '../regions/regions';
+import { canSplit, deletePrompt, findSong, isUnreviewed, nextRegion, regionLabel, rejectPrompt } from '../regions/regions';
 import type { Bounds } from '../player/playerState';
 import './SongBar.css';
 
@@ -23,11 +23,13 @@ export type SongBarProps = {
     onSelect: (id: number | null) => void,
     onRegionSaved: (region: SessionRegion) => void,
     onRegionDeleted: (id: number) => void,
+    // marked "not a song": hidden, but kept on the server
+    onRegionRejected: (region: SessionRegion) => void,
     onSongCreated: (song: Song) => void,
 };
 
 // Under the timeline, for editors, only when a song needs something: a guess
-// to review, or edit mode (title, split, merge, delete; the edges are dragged
+// to review, or edit mode (title, split, merge, not a song, delete; the edges are dragged
 // on the timeline).
 export function SongBar(props: SongBarProps) {
     const r = props.region;
@@ -101,8 +103,20 @@ export function SongBar(props: SongBarProps) {
         });
     };
 
+    // Two ways out for a region. "Not a song" keeps it, hidden, as an example
+    // of what isn't one (a jam, talking, tuning), so it isn't suggested again;
+    // "Delete" is for a region that was a mistake, and leaves no trace.
+    const reject = () => {
+        if (!window.confirm(rejectPrompt(r, formatProjectTime(r.startSeconds))))
+            return;
+        run(async () => {
+            await rejectRegion(r.id);
+            props.onRegionRejected(r);
+        });
+    };
+
     const remove = () => {
-        if (!window.confirm(`Delete the song "${regionLabel(r)}" (${formatProjectTime(r.startSeconds)})?`))
+        if (!window.confirm(deletePrompt(r, formatProjectTime(r.startSeconds))))
             return;
         run(async () => {
             await deleteRegion(r.id);
@@ -139,7 +153,10 @@ export function SongBar(props: SongBarProps) {
                     <span className="spacer" />
                     <button className="btn" disabled={busy || !canSplit(r, props.projectTime)} onClick={split}>Split at playhead</button>
                     <button className="btn" disabled={busy || !next} onClick={merge}>Merge with next</button>
-                    <button className="btn danger" disabled={busy} onClick={remove}>Delete</button>
+                    <button className="btn" disabled={busy} onClick={reject}
+                        title="A jam, noodling, talking or tuning: hide it and don't suggest it again">Not a song</button>
+                    <button className="btn danger" disabled={busy} onClick={remove}
+                        title="A region made by mistake: remove it for good">Delete</button>
                     {suggested && <button className="btn" disabled={busy} onClick={confirm}>Looks right</button>}
                     <button className="btn primary" disabled={busy} onClick={props.onDone}>Done</button>
                 </>

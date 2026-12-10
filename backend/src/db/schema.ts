@@ -76,6 +76,9 @@ export interface SessionsTable {
     folder: string;
     recordedAt: Timestamp | null;
     title: string | null;
+    // an admin checked the whole session by hand: ground truth for the analysis
+    goldenAt: Timestamp | null;
+    goldenBy: string | null;
     createdAt: CreatedAt;
     updatedAt: UpdatedAt;
 }
@@ -120,6 +123,9 @@ export interface RegionsTable {
     confidence: number | null;
     confirmedBy: string | null;
     confirmedAt: Timestamp | null;
+    // judged "not a song" by a person: hidden from the player, kept as a negative example
+    rejectedBy: string | null;
+    rejectedAt: Timestamp | null;
     createdAt: CreatedAt;
     updatedAt: UpdatedAt;
 }

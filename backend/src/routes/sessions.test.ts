@@ -103,7 +103,7 @@ describe('session read API', () => {
             const list = await res.json() as SessionSummary[];
             expect(list.map(s => s.id)).toEqual([sessionId, olderId, missingId, escapingId]);
             expect(list[0]).toEqual({
-                id: sessionId, folder: FOLDER, recordedAt: '2026-12-06T09:43:45.000Z', title: 'Friday',
+                id: sessionId, folder: FOLDER, recordedAt: '2026-12-06T09:43:45.000Z', title: 'Friday', goldenAt: null,
                 trackCount: 3, regionCount: 3, noteCount: 2, songTitles: ['Alpha', 'Zebra'], durationSeconds: null,
             });
             expect(list[1]).toMatchObject({ trackCount: 0, regionCount: 1, noteCount: 0, songTitles: ['Alpha'] });

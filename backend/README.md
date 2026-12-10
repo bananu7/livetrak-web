@@ -40,7 +40,7 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | Method | Path | Role | |
 |---|---|---|---|
 | GET | `/healthz` | – | `{ ok }`; 503 if the database doesn't answer |
-| GET | `/api/sessions` | listener | `SessionSummary[]`, newest first (undated last): folder, title, track/region/note counts, song titles |
+| GET | `/api/sessions` | listener | `SessionSummary[]`, newest first (undated last): folder, title, `goldenAt`, track/region/note counts, song titles |
 | GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
@@ -63,7 +63,11 @@ anything shared, notes belong to their author.
 | PATCH, DELETE | `/api/songs/:id` | `{ title?, notes? }` | Deleting keeps the regions, unlabelled |
 | POST | `/api/sessions/:id/regions` | `{ startSeconds, endSeconds, songId? }` | 201 `SessionRegion`, `source: manual`, confirmed by the caller |
 | PATCH | `/api/regions/:id` | `{ startSeconds?, endSeconds?, songId?, confirm? }` | Any edit confirms it (it's no longer the worker's guess); `confirm: false` withdraws |
-| DELETE | `/api/regions/:id` | | 204 |
+| DELETE | `/api/regions/:id` | | 204. A real delete, for mistakes; see [Ground truth](#ground-truth) |
+| POST | `/api/regions/:id/reject` | | 204. "Not a song": hidden, kept as a negative example. 404 if unknown or already rejected |
+| POST | `/api/regions/:id/restore` | | `SessionRegion`: a rejected region back, unlabelled and confirmed by the caller. 404 if it isn't rejected |
+| GET | `/api/sessions/:id/rejected-regions` | – (listener) | `RejectedRegion[]` by start |
+| PUT, DELETE | `/api/sessions/:id/golden` | – (**admin**) | `{ id, goldenAt }`: marks the session golden, or takes the mark back. Marking again keeps the first mark |
 | POST | `/api/sessions/:id/notes` | `{ body, atSeconds?, regionId? }` | 201 `SessionNote`; the region must be in the session |
 | PATCH, DELETE | `/api/notes/:id` | `{ body?, atSeconds?, regionId? }` | Author or admin only (403) |
 | POST | `/api/sessions/:id/mixes` | `{ name, data, atSeconds?, songId?, regionId? }` | 201 `SessionMix`; 409 if another snapshot is pinned at `atSeconds` |
@@ -71,6 +75,28 @@ anything shared, notes belong to their author.
 | GET | `/api/mix-templates` | – (listener) | `MixTemplate[]` by name |
 | POST | `/api/mixes/:id/template` | `{ name }` | 201 `MixTemplate` + `unmatched` |
 | POST | `/api/sessions/:id/mixes/from-template` | `{ templateId, name?, atSeconds? }` | 201 `SessionMix` + `unmatched` |
+
+### Ground truth
+
+Two marks tell the analysis what people have checked (migration `0005_golden_rejected`):
+
+- **Golden sessions** (`sessions.golden_at`, `golden_by`). An admin marks a
+  session golden once it has been checked by hand from end to end: every song
+  labelled, bounds right, no false regions. `goldenAt` is in the session list
+  and detail. The analysis is tuned and scored against these sessions.
+- **Rejected regions** (`regions.rejected_at`, `rejected_by`). An editor rejects
+  a region that isn't a song (a jam, noodling, talking, tuning). The row stays
+  as a negative example, and the worker won't propose the same span again
+  (see `worker/README.md`), but it's left out of every other response: session
+  detail and counts, song takes, `regionId` on new notes and mixes, PATCH (404).
+  Rejecting clears the region's song label (a check constraint keeps the two
+  apart) and detaches its mixes and notes: they stay in the session with
+  `regionId` null, so a song mix becomes a plain saved mix and a note keeps
+  its `atSeconds`. Restoring brings back the bounds only, confirmed by whoever
+  restored it, and queues its tempo.
+
+`DELETE /api/regions/:id` is still a real delete, for regions made by mistake:
+nothing is kept, so the worker may propose that span again.
 
 ### Mixes
 

@@ -27,6 +27,7 @@ export async function queueMissingRegionTempo(db: Kysely<Database>, folders?: st
     let q = db.selectFrom('regions')
         .innerJoin('sessions', 'sessions.id', 'regions.sessionId')
         .select('regions.id')
+        .where('regions.rejectedAt', 'is', null)
         .where(eb => eb.not(eb.exists(eb.selectFrom('analysis').select('analysis.id')
             .whereRef('analysis.regionId', '=', 'regions.id')
             .where('analysis.kind', '=', 'tempo'))))

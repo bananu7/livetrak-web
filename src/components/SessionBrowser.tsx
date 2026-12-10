@@ -1,5 +1,5 @@
 import { KeyboardEvent, useState } from 'react';
-import type { SessionMix, SessionNote, SessionRegion } from '../../backend/src/api/types';
+import type { RejectedRegion, SessionMix, SessionNote, SessionRegion } from '../../backend/src/api/types';
 import { formatProjectTime } from '../zoom/formatProjectTime';
 import { isUnreviewed, regionLabel } from '../regions/regions';
 import { NoteTarget, notesList, shortDate } from '../player/playerState';
@@ -28,6 +28,9 @@ export type SessionBrowserProps = {
     onRevertMix: () => void,
     onRemoveMix: (r: SessionRegion) => Promise<void>,
     onAddNote: (body: string, target: NoteTarget) => Promise<void>,
+    // regions marked "not a song" (editors only; empty otherwise)
+    rejected: RejectedRegion[],
+    onRestoreRegion: (id: number) => Promise<void>,
 };
 
 // The right-hand panel under the transport: the session's songs, the mixes
@@ -108,6 +111,20 @@ function SongsTab(props: TabProps) {
                     {props.canEdit &&
                         <button className="btn" disabled={props.busy} onClick={() => props.run(props.onAddRegion)}>Add song at playhead</button>}
                 </div>}
+            {props.canEdit && props.rejected.length > 0 &&
+                <details className="rejected">
+                    <summary>Not songs<span className="count">{props.rejected.length}</span></summary>
+                    {props.rejected.map(r =>
+                        <div key={r.id} className="row" onClick={() => props.onSeek(r.startSeconds)}
+                            title={r.rejectedByName ? `Marked not a song by ${r.rejectedByName}. Click to listen.` : 'Marked not a song. Click to listen.'}>
+                            <span className="time">{formatProjectTime(r.startSeconds)}</span>
+                            <span className="title muted">to {formatProjectTime(r.endSeconds)}</span>
+                            <button className="btn" disabled={props.busy}
+                                title="Bring it back as a song region"
+                                onClick={e => { e.stopPropagation(); props.run(() => props.onRestoreRegion(r.id)); }}>Restore</button>
+                        </div>
+                    )}
+                </details>}
         </>
     );
 }

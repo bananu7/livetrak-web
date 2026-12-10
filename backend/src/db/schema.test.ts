@@ -11,11 +11,11 @@ const EXPECTED: Record<string, string[]> = {
     auth_sessions: ['id', 'user_id', 'token', 'expires_at', 'ip_address', 'user_agent', 'impersonated_by', 'created_at', 'updated_at'],
     auth_accounts: ['id', 'user_id', 'account_id', 'provider_id', 'access_token', 'refresh_token', 'id_token', 'access_token_expires_at', 'refresh_token_expires_at', 'scope', 'password', 'created_at', 'updated_at'],
     auth_verifications: ['id', 'identifier', 'value', 'expires_at', 'created_at', 'updated_at'],
-    sessions: ['id', 'folder', 'recorded_at', 'title', 'created_at', 'updated_at'],
+    sessions: ['id', 'folder', 'recorded_at', 'title', 'created_at', 'updated_at', 'golden_at', 'golden_by'],
     tracks: ['id', 'session_id', 'file', 'channel', 'channel_count', 'name', 'position', 'created_at', 'updated_at'],
     markers: ['id', 'session_id', 'marker_index', 'position_seconds', 'label'],
     songs: ['id', 'title', 'notes', 'created_at', 'updated_at'],
-    regions: ['id', 'session_id', 'start_seconds', 'end_seconds', 'song_id', 'source', 'confidence', 'confirmed_by', 'confirmed_at', 'created_at', 'updated_at'],
+    regions: ['id', 'session_id', 'start_seconds', 'end_seconds', 'song_id', 'source', 'confidence', 'confirmed_by', 'confirmed_at', 'created_at', 'updated_at', 'rejected_at', 'rejected_by'],
     notes: ['id', 'session_id', 'region_id', 'at_seconds', 'author_id', 'body', 'created_at', 'updated_at'],
     mixes: ['id', 'session_id', 'name', 'author_id', 'song_id', 'region_id', 'data', 'data_version', 'created_at', 'updated_at', 'at_seconds'],
     analysis: ['id', 'session_id', 'track_id', 'region_id', 'kind', 'version', 'data', 'blob', 'created_at'],
@@ -43,9 +43,10 @@ describe('migrations', () => {
     it('apply from scratch, are idempotent, and revert cleanly', { timeout: 30_000 }, async () => {
         const db = await createUnmigratedTestDb();
         try {
-            const all = ['applied 0001_initial', 'applied 0002_uploads', 'applied 0003_mix_snapshots', 'applied 0004_usernames'];
+            const all = ['applied 0001_initial', 'applied 0002_uploads', 'applied 0003_mix_snapshots', 'applied 0004_usernames', 'applied 0005_golden_rejected'];
             expect(await migrateToLatest(db)).toEqual(all);
             expect(await migrateToLatest(db)).toEqual([]);
+            expect(await migrateDown(db)).toEqual(['reverted 0005_golden_rejected']);
             expect(await migrateDown(db)).toEqual(['reverted 0004_usernames']);
             expect(await migrateDown(db)).toEqual(['reverted 0003_mix_snapshots']);
             expect(await migrateDown(db)).toEqual(['reverted 0002_uploads']);

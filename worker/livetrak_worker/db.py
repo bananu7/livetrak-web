@@ -18,7 +18,7 @@ from typing import Any, Protocol
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .segment import Span, drop_overlapping
+from .segment import Span, drop_overlapping, drop_rejected
 
 
 # --- rows --------------------------------------------------------------------
@@ -78,8 +78,9 @@ class Store(Protocol):
 
     def replace_auto_regions(self, session_id: int, spans: Sequence[Span]) -> list[Region]:
         """Deletes the session's unreviewed auto regions and inserts `spans`,
-        skipping any that overlap a remaining (manual or confirmed) region.
-        Returns the inserted regions. Atomic."""
+        skipping any that overlap a remaining (manual or confirmed) region, and
+        any that is a rejected ("not a song") region proposed again. Rejected
+        regions are never deleted. Returns the inserted regions. Atomic."""
         ...
 
     def heartbeat(self) -> None:
@@ -248,22 +249,27 @@ class PgStore:
 
     def replace_auto_regions(self, session_id: int, spans: Sequence[Span]) -> list[Region]:
         with self.conn.transaction():
-            # Regions a person has touched (confirmed, tagged with a song, or
-            # given a mix or a note) are theirs now; only untouched proposals
-            # are ours to replace.
+            # Regions a person has touched (confirmed, tagged with a song,
+            # given a mix or a note, or rejected as "not a song") are theirs
+            # now; only untouched proposals are ours to replace.
             self.conn.execute(
                 "delete from regions r where session_id = %s and source = 'auto'"
-                " and confirmed_at is null and song_id is null"
+                " and confirmed_at is null and song_id is null and rejected_at is null"
                 " and not exists (select 1 from mixes m where m.region_id = r.id)"
                 " and not exists (select 1 from notes n where n.region_id = r.id)",
                 (session_id,),
             )
-            kept = self.conn.execute(
-                "select start_seconds, end_seconds from regions where session_id = %s",
+            rows = self.conn.execute(
+                "select start_seconds, end_seconds, rejected_at is not null from regions where session_id = %s",
                 (session_id,),
             ).fetchall()
+            kept = [(float(a), float(b)) for a, b, rejected in rows if not rejected]
+            # Rejected ("not a song") regions are hidden from the player, so
+            # they don't block a new proposal that overlaps them; only the
+            # same span again is dropped.
+            rejected = [(float(a), float(b)) for a, b, rejected in rows if rejected]
             out: list[Region] = []
-            for s in drop_overlapping(spans, [(float(a), float(b)) for a, b in kept]):
+            for s in drop_rejected(drop_overlapping(spans, kept), rejected):
                 row = self.conn.execute(
                     "insert into regions (session_id, start_seconds, end_seconds, source, confidence)"
                     " values (%s, %s, %s, 'auto', %s) returning id",

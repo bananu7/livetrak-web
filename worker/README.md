@@ -49,6 +49,8 @@ The job reads the region's bounds again after measuring. If they moved in the me
 
 On a re-run, the worker deletes only the session's auto regions that nobody has confirmed, tagged with a song, or attached a mix or note to: `source='auto' AND confirmed_at IS NULL AND song_id IS NULL`, and no row in `mixes` or `notes` points at it. Their tempo rows cascade with them. The worker then inserts the new proposals, skipping any that overlap a region that remains (manual or confirmed).
 
+Regions a person rejected as "not a song" (`rejected_at` set; the player hides them) are never deleted, and a proposal that is the same span again is skipped: one whose start and end are both within 5 s of a rejected region's (`segment.REJECTED_TOLERANCE_SECONDS`). A rejected region doesn't block other proposals that overlap it, since it isn't shown: a span with different bounds is a new proposal.
+
 ## Re-running a session
 
 Enqueue the job again. If one is already queued or running, this does nothing:
@@ -112,8 +114,8 @@ uv pip install --index-url https://pypi.org/simple --require-hashes -r requireme
 The tests need ffmpeg but no database; the pipeline tests use an in-memory `FakeStore` (`tests/fakes.py`):
 
 - `test_peaks.py`: the byte format and both resolutions, checked against golden files written by the old TypeScript code. `tests/golden_input.py` explains how to regenerate them.
-- `test_segment.py`: segmentation on synthetic level curves (gaps, short spans, markers, confidence, drum names, re-splitting long spans on the drums).
-- `test_pipeline.py`: a synthetic three-track session, encoded to m4a, through the whole job, including re-runs alongside manual and confirmed regions.
+- `test_segment.py`: segmentation on synthetic level curves (gaps, short spans, markers, confidence, drum names, re-splitting long spans on the drums), and which proposals a rejected region rules out.
+- `test_pipeline.py`: a synthetic three-track session, encoded to m4a, through the whole job, including re-runs alongside manual, confirmed and rejected regions.
 - `test_main.py`: job outcome → complete, fail or release.
 
 ## Not done yet (extension points)
