@@ -3,7 +3,7 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    JobsOverview, MetadataSearch, MixInput, NoteInput, RegionInput, RegionPatch, RegionTempo, RejectedRegion, SessionDetail, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
+    JobsOverview, MetadataSearch, MixInput, MixSource, MixSourceData, NoteInput, RegionInput, RegionPatch, RegionTempo, RejectedRegion, SessionDetail, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
     Song, SongAttachment, SongAttachmentPatch, SongDetail, SongInput, SongWithCoverSource, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
@@ -328,6 +328,17 @@ export function patchMix(id: number, body: Partial<MixInput>): Promise<SessionMi
 
 export function deleteMix(id: number): Promise<void> {
     return request(`/api/mixes/${id}`, { method: 'DELETE' });
+}
+
+// Mixes saved in other sessions that match this one's tracks by name, best
+// match first; and one of them keyed by this session's track files. For any
+// signed-in user: copying one only changes their own mixer.
+export function listMixSources(sessionId: number): Promise<MixSource[]> {
+    return request(`/api/sessions/${sessionId}/mix-sources`);
+}
+
+export function getMixSource(sessionId: number, mixId: number): Promise<MixSourceData> {
+    return request(`/api/sessions/${sessionId}/mix-sources/${mixId}`);
 }
 
 export function saveTracks(sessionId: number, body: TrackListPut): Promise<SessionTrack[]> {

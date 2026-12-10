@@ -1,9 +1,11 @@
-import { KeyboardEvent, useState } from 'react';
-import type { RejectedRegion, SessionMix, SessionNote, SessionRegion } from '../../backend/src/api/types';
+import { KeyboardEvent, useCallback, useState } from 'react';
+import type { MixSource, RejectedRegion, SessionMix, SessionNote, SessionRegion } from '../../backend/src/api/types';
 import { formatProjectTime } from '../zoom/formatProjectTime';
 import { isUnreviewed, regionLabel } from '../regions/regions';
 import { takeTypeHint, takeTypeLabel } from '../songs/songs';
 import { NoteTarget, notesList, shortDate } from '../player/playerState';
+import { CopiedMix, copiedMixLines } from '../mix/copy';
+import { MixSourcePicker } from './MixSourcePicker';
 import './SessionBrowser.css';
 
 type Tab = 'songs' | 'mixes' | 'notes';
@@ -27,6 +29,9 @@ export type SessionBrowserProps = {
     onSaveMix: (r: SessionRegion) => Promise<void>,
     onRevertMix: () => void,
     onRemoveMix: (r: SessionRegion) => Promise<void>,
+    sessionId: number,
+    // puts a mix saved in another session on the mixer (unsaved), matching tracks by name
+    onCopyMix: (source: MixSource) => Promise<CopiedMix>,
     onAddNote: (body: string, target: NoteTarget) => Promise<void>,
     // regions marked "not a song" (editors only; empty otherwise)
     rejected: RejectedRegion[],
@@ -39,6 +44,8 @@ export function SessionBrowser(props: SessionBrowserProps) {
     const [tab, setTab] = useState<Tab>('songs');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // the last mix copied from another session, until dismissed
+    const [copied, setCopied] = useState<Copied | null>(null);
 
     const run = async (action: () => Promise<void>) => {
         setBusy(true);
@@ -70,7 +77,7 @@ export function SessionBrowser(props: SessionBrowserProps) {
                 )}
             </div>
             {tab === 'songs' && <SongsTab {...props} busy={busy} run={run} />}
-            {tab === 'mixes' && <MixesTab {...props} busy={busy} run={run} />}
+            {tab === 'mixes' && <MixesTab {...props} busy={busy} run={run} copied={copied} setCopied={setCopied} />}
             {tab === 'notes' && <NotesTab {...props} busy={busy} run={run} />}
             {error && <div className="browserError">{error}</div>}
         </div>
@@ -129,15 +136,44 @@ function SongsTab(props: TabProps) {
     );
 }
 
-function MixesTab(props: TabProps) {
+type Copied = { source: MixSource, done: CopiedMix };
+
+function MixesTab(props: TabProps & { copied: Copied | null, setCopied: (c: Copied | null) => void }) {
+    const [picking, setPicking] = useState(false);
+    const { onCopyMix, setCopied } = props;
+    const pick = useCallback(async (source: MixSource) => {
+        const done = await onCopyMix(source);
+        setCopied({ source, done });
+        setPicking(false);
+    }, [onCopyMix, setCopied]);
+    // the line about the copy goes once it's no longer the news: saved, or reverted
+    const saveMix = (r: SessionRegion) => props.run(async () => {
+        await props.onSaveMix(r);
+        setCopied(null);
+    });
+    const revertMix = () => {
+        props.onRevertMix();
+        setCopied(null);
+    };
     const withMix = props.regions.filter(r => props.mixesByRegion.has(r.id));
     const removeMix = (r: SessionRegion) => {
         if (window.confirm(`Remove the mix saved for "${regionLabel(r)}"?`))
             props.run(() => props.onRemoveMix(r));
     };
     const playing = props.playing;
+    if (picking)
+        return <MixSourcePicker sessionId={props.sessionId} onPick={pick} onClose={() => setPicking(false)} />;
+    const note = props.copied && copiedMixLines(props.copied.source, props.copied.done);
     return (
         <>
+            {note &&
+                <div className="copiedNote" role="status">
+                    <div>
+                        <p>{note.head}</p>
+                        {note.details.map(d => <p key={d} className="unmatched">{d}</p>)}
+                    </div>
+                    <button aria-label="Dismiss" title="Dismiss" onClick={() => setCopied(null)}>×</button>
+                </div>}
             <div className="list">
                 <div className={props.songMix ? 'mixRow free' : 'mixRow free on'}>
                     <div className="mixTitle">Free mix</div>
@@ -154,9 +190,9 @@ function MixesTab(props: TabProps) {
                                 <div className="mixActions" onClick={e => e.stopPropagation()}>
                                     {props.songMix!.modified && <b>Unsaved changes</b>}
                                     {props.songMix!.modified &&
-                                        <button className="btn" disabled={props.busy} onClick={props.onRevertMix}>Revert</button>}
+                                        <button className="btn" disabled={props.busy} onClick={revertMix}>Revert</button>}
                                     {props.canEdit && props.songMix!.modified &&
-                                        <button className="btn primary" disabled={props.busy} onClick={() => props.run(() => props.onSaveMix(r))}>Update</button>}
+                                        <button className="btn primary" disabled={props.busy} onClick={() => saveMix(r)}>Update</button>}
                                     {props.canEdit && !props.songMix!.modified &&
                                         <button className="btn danger" disabled={props.busy} onClick={() => removeMix(r)}>Remove</button>}
                                 </div>}
@@ -164,12 +200,13 @@ function MixesTab(props: TabProps) {
                     );
                 })}
             </div>
-            {props.canEdit && playing && !props.mixesByRegion.has(playing.id) &&
-                <div className="foot">
-                    <span />
-                    <button className="btn" disabled={props.busy} onClick={() => props.run(() => props.onSaveMix(playing))}
-                        title={`Everyone hears ${regionLabel(playing)} with the mixer as it is now`}>Save mixer as song mix</button>
-                </div>}
+            <div className="foot mixFoot">
+                <button className="btn" onClick={() => setPicking(true)}
+                    title="Load a mix saved in another session into the mixer. Tracks are matched by name; nothing is saved.">Copy mix from another session…</button>
+                {props.canEdit && playing && !props.mixesByRegion.has(playing.id) &&
+                    <button className="btn" disabled={props.busy} onClick={() => saveMix(playing)}
+                        title={`Everyone hears ${regionLabel(playing)} with the mixer as it is now`}>Save mixer as song mix</button>}
+            </div>
         </>
     );
 }

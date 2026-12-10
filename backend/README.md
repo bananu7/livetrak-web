@@ -24,6 +24,7 @@ lockfile).
 | `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `songs.ts` (`GET /api/songs/:id`), `edit.ts` (edit API); `input.ts` checks request bodies. |
 | `src/routes/metadata.ts`, `src/metadata/` | Song metadata from outside: MusicBrainz search, cover download and cache, link checks; see [Song metadata](#song-metadata). `outbound.ts` is the only code that calls other sites. |
 | `src/mix/format.ts` | The stored mix format (v1) and its validator; see [Mixes](#mixes). |
+| `src/mix/match.ts` | Matching a mix's channels to another session's tracks by name; see [Mixes of other sessions](#mixes-of-other-sessions). |
 | `src/api/types.ts` | Response types, no runtime imports: the player imports them. |
 | `src/routes/attachments.ts`, `src/songFiles.ts` | Song attachments (sheet music, tabs): routes; accepted types, naming, storage (see [Song attachments](#song-attachments)). |
 | `src/files.ts` | Serving session files: name whitelist, path containment, Range and conditional requests. |
@@ -89,6 +90,8 @@ anything shared, notes belong to their author.
 | GET | `/api/mix-templates` | – (listener) | `MixTemplate[]` by name |
 | POST | `/api/mixes/:id/template` | `{ name }` | 201 `MixTemplate` + `unmatched` |
 | POST | `/api/sessions/:id/mixes/from-template` | `{ templateId, name?, atSeconds? }` | 201 `SessionMix` + `unmatched` |
+| GET | `/api/sessions/:id/mix-sources` | – (listener) | `MixSource[]`: the mixes of other sessions that match this one's tracks by name, without their data; see [Mixes of other sessions](#mixes-of-other-sessions) |
+| GET | `/api/sessions/:id/mix-sources/:mixId` | – (listener) | `MixSourceData`: `{ data, unmatched }`, that mix keyed by this session's track files. 404 for an unknown session or mix, 400 for a template or a mix of this session, 409 if the stored mix isn't in the current format |
 
 ### Ground truth
 
@@ -251,6 +254,32 @@ be a track of that session. A template (`sessionId` null) keys them by track
 name (`Keys`), so it carries over to other sessions: saving a mix as a template
 maps file → name, applying one maps name → file (visible tracks first).
 Channels with no counterpart are dropped and listed in `unmatched`.
+
+#### Mixes of other sessions
+
+A mix that works in one session usually works in every session with the same
+tracks, so the player can load one into the mixer ("Copy mix from another
+session…" in the Mixes tab). Both routes only read: the result is the
+listener's unsaved mixer, saved (or not) the usual way.
+
+Channels go by track name (`src/mix/match.ts`): source file → the track's name
+in the mix's session → the track with that name here → its file. Names match
+exactly once trimmed and with case ignored (`Git A` is ` git a `, not `GitA`);
+order and files don't matter. Where a session has a name more than once,
+visible tracks come first, in mixer order, then hidden ones, and the first with
+a name there goes to the first here, the second to the second.
+
+`GET /api/sessions/:id/mix-sources` lists every mix (version 1, not a template)
+of the other sessions that has at least one channel for a track here, with its
+session, the song for a song's mix, and `matched` out of `total` channels.
+Mixes with every channel matched come first, then the newest source session
+(undated last), then the mix changed last. It reads the mixes' channel keys,
+not their data: two queries whatever the number of mixes.
+
+`unmatched` says what doesn't carry over, as track names: `mixOnly` are the
+mix's channels with no track of that name here (a channel whose file is no
+longer a track there is listed by file), `sessionOnly` this session's visible
+tracks the mix has nothing for.
 
 ### Song metadata
 

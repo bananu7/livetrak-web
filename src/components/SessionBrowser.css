@@ -310,3 +310,157 @@
     padding: 0 9px;
     font-size: 13px;
 }
+
+/* Mixes tab: copying a mix from another session */
+.sessionBrowser .mixFoot {
+    flex-wrap: wrap;
+}
+
+.sessionBrowser .mixPicker {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.sessionBrowser .pickerHead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0 8px 10px;
+    font-weight: 600;
+    border-bottom: 1px solid #262626;
+}
+
+.sessionBrowser .pickerHead .btn {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 13px;
+}
+
+.sessionBrowser .pickerFilter {
+    margin: 8px 0;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.87);
+    background: #1a1a1a;
+    border: 1px solid #555;
+    border-radius: 6px;
+    box-sizing: border-box;
+}
+
+.sessionBrowser .pickerFilter:focus {
+    outline: 2px solid #76a4cd;
+    outline-offset: -1px;
+}
+
+.sessionBrowser .empty .btn {
+    height: 26px;
+    margin-left: 6px;
+    padding: 0 9px;
+    font-size: 13px;
+}
+
+.sessionBrowser .sourceRow {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 9px 10px 9px 12px;
+    font-size: 15px;
+    font-weight: 400;
+    text-align: left;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid #262626;
+    border-radius: 0;
+    transition: none;
+}
+
+.sessionBrowser .sourceRow:hover:not(:disabled),
+.sessionBrowser .sourceRow:focus-visible {
+    background: #1a1a1a;
+}
+
+.sessionBrowser .sourceRow:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.sessionBrowser .sourceTitle {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.sessionBrowser .sourceDate {
+    margin-left: 8px;
+    font-size: 13px;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.sessionBrowser .sourceMatch {
+    font-size: 13px;
+    font-weight: 400;
+    color: #8fd18a;
+    white-space: nowrap;
+}
+
+.sessionBrowser .sourceMatch.partial,
+.sessionBrowser .sourceMissing,
+.sessionBrowser .copiedNote .unmatched {
+    color: #f0c040;
+}
+
+.sessionBrowser .sourceMissing {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.sessionBrowser .pickerHint {
+    margin: 0;
+    padding-top: 8px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.sessionBrowser .copiedNote {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 4px 8px 12px;
+    font-size: 13px;
+    background: #16263a;
+    border-bottom: 1px solid #262626;
+}
+
+.sessionBrowser .copiedNote > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sessionBrowser .copiedNote p {
+    margin: 0;
+}
+
+.sessionBrowser .copiedNote p + p {
+    margin-top: 3px;
+}
+
+.sessionBrowser .copiedNote button {
+    flex: none;
+    padding: 0 8px;
+    font-size: 18px;
+    line-height: 1.2;
+    color: rgba(255, 255, 255, 0.7);
+    background: none;
+    border: 0;
+}

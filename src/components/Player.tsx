@@ -5,13 +5,13 @@ import { Transport } from './Transport.tsx'
 import { Timeline } from './Timeline.tsx'
 
 import { AudioSystem } from '../audio'
-import { Me, createMix, createNote, createRegion, deleteMix, fileUrl, getRegionTempo, getSession, hasRole, listRejectedRegions, listSongs, patchMix, patchRegion, restoreRegion, setSessionGolden } from '../api'
+import { Me, createMix, createNote, createRegion, deleteMix, fileUrl, getMixSource, getRegionTempo, getSession, hasRole, listRejectedRegions, listSongs, patchMix, patchRegion, restoreRegion, setSessionGolden } from '../api'
 import { floatToTimestring } from '../util'
 import { formatProjectTime } from '../zoom/formatProjectTime'
 
 import './Player.css'
 
-import type { MixData, RegionTempo, RejectedRegion, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
+import type { MixData, MixSource, RegionTempo, RejectedRegion, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
 import type { ProjectTimeSeconds } from '../zoom/zoom_l12.ts'
 import { TrackListEditor } from './TrackListEditor.tsx'
 import { TrackMeta, isStereoTrackFile } from '../tracks/trackList'
@@ -23,6 +23,7 @@ import { formatBpm, isUnreviewed, newRegionBounds, regionAt, regionLabel, upsert
 import { inView, songView } from './timelineMath'
 import { tempoCurve } from '../tempo/tempoCurve'
 import { DEFAULT_CHANNEL, SongMix, defaultMix, fitMix, nextSongMix, regionMixes, sameMix } from '../mix/mix'
+import { copiedMix, mergeCopiedMix } from '../mix/copy'
 import { formatLength, recordedDate } from '../sessions/sessionList'
 import { Bounds, Edge, NoteTarget, PlayheadSpot, dragEdge, edgeLimits, editView, followPlayhead, noteInput, playheadLeft } from '../player/playerState'
 
@@ -469,6 +470,15 @@ export function Player(props: PlayerProps) {
         setSession(s => s && { ...s, mixes: s.mixes.filter(m => m.id !== existing.id) });
     };
 
+    // A mix of another session onto the mixer, by track name. It goes the way
+    // of a change made by hand: to the song's mix if one is playing (which
+    // then has unsaved changes), to the free mix otherwise. Nothing is saved.
+    const copyMix = async (source: MixSource) => {
+        const got = await getMixSource(session.id, source.id);
+        changeMix(m => mergeCopiedMix(m, got.data));
+        return copiedMix(got, session.tracks);
+    };
+
     const addRegion = async () => {
         const bounds = newRegionBounds(regions, displayedProjectTime, projectLength);
         if (!bounds) {
@@ -608,6 +618,8 @@ export function Player(props: PlayerProps) {
                         onSaveMix={saveSongMix}
                         onRevertMix={() => setSongMix(s => s && { ...s, current: s.saved })}
                         onRemoveMix={removeSongMix}
+                        sessionId={session.id}
+                        onCopyMix={copyMix}
                         onAddNote={addNote}
                         rejected={rejected}
                         onRestoreRegion={onRestoreRegion}

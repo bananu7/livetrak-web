@@ -7,9 +7,9 @@
 // author or an admin, since it's someone's own words.
 
 import type { Context } from 'hono';
-import type { Kysely } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 import type {
-    ApiError, MixTemplate, RejectedRegion, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionTrack, WithUnmatched,
+    ApiError, MixSource, MixSourceData, MixTemplate, RejectedRegion, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionTrack, WithUnmatched,
 } from '../api/types.js';
 import { NEW_SESSION_PRIORITY, queueSessionAnalysis } from '../analysis/backfill.js';
 import { drumTrackIds, isDrumTrack } from '../analysis/drums.js';
@@ -19,6 +19,7 @@ import type { Database } from '../db/schema.js';
 import { type AppEnv, currentUser, hasRole, requireRole, type RouteModule } from '../http.js';
 import { removeCover } from '../metadata/covers.js';
 import { MIX_DATA_VERSION, type MixData, parseMixData, rekeyChannels } from '../mix/format.js';
+import { matchByName, type NamedTrack } from '../mix/match.js';
 import { Fields, jsonObject, parseId } from './input.js';
 import { SONG_METADATA_FIELDS, songMetadataFields } from './songInput.js';
 
@@ -613,7 +614,109 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
             throw e;
         }
     });
+
+    // --- mixes of other sessions, for loading into this session's mixer ----------
+    // Read only, so listeners too: what the player does with one is the
+    // listener's own unsaved mixer.
+
+    app.get('/api/sessions/:id/mix-sources', requireRole('listener'), async c => {
+        const sessionId = parseId(c.req.param('id'));
+        if (sessionId === null)
+            return bad(c, 'invalid session id');
+        const target = await tracksForMatching(db, sessionId);
+        if (!target)
+            return notFound(c);
+        // The channels' keys with their tracks' names, not the mixes' data:
+        // matching happens here, with the same code as for a single mix below.
+        const { rows } = await sql<MixSourceRow>`
+            select m.id, m.name, m.updated_at, u.name as author_name,
+                s.id as session_id, s.folder, s.title, s.recorded_at, song.title as song_title,
+                (
+                    select coalesce(jsonb_agg(jsonb_build_object('file', k.file, 'name', t.name, 'position', t.position)), '[]'::jsonb)
+                    from jsonb_object_keys(case when jsonb_typeof(m.data->'channels') = 'object' then m.data->'channels' else '{}'::jsonb end) as k(file)
+                    left join tracks t on t.session_id = m.session_id and t.file = k.file
+                ) as channels
+            from mixes m
+            join sessions s on s.id = m.session_id
+            left join users u on u.id = m.author_id
+            left join regions r on r.id = m.region_id
+            left join songs song on song.id = coalesce(r.song_id, m.song_id)
+            where m.session_id <> ${sessionId} and m.data_version = ${MIX_DATA_VERSION}
+        `.execute(db);
+
+        const sources = rows.map((r): MixSource => {
+            const named = r.channels.filter((ch): ch is NamedTrack => ch.name !== null);
+            const { fileOf, mixOnly, sessionOnly } = matchByName(r.channels.map(ch => ch.file), named, target);
+            return {
+                id: r.id, name: r.name,
+                session: { id: r.sessionId, folder: r.folder, title: r.title, recordedAt: r.recordedAt === null ? null : iso(r.recordedAt) },
+                songTitle: r.songTitle, authorName: r.authorName, updatedAt: iso(r.updatedAt),
+                matched: fileOf.size, total: r.channels.length,
+                unmatched: { mixOnly, sessionOnly },
+            };
+        }).filter(m => m.matched > 0);
+        const newestFirst = (a: string | null, b: string | null) => a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? 1 : -1;
+        sources.sort((a, b) =>
+            Number(a.matched < a.total) - Number(b.matched < b.total)
+            || newestFirst(a.session.recordedAt, b.session.recordedAt)
+            || newestFirst(a.updatedAt, b.updatedAt)
+            || b.id - a.id);
+        return c.json(sources);
+    });
+
+    app.get('/api/sessions/:id/mix-sources/:mixId', requireRole('listener'), async c => {
+        const sessionId = parseId(c.req.param('id'));
+        const mixId = parseId(c.req.param('mixId'));
+        if (sessionId === null || mixId === null)
+            return bad(c, sessionId === null ? 'invalid session id' : 'invalid mix id');
+        const target = await tracksForMatching(db, sessionId);
+        if (!target)
+            return notFound(c);
+        const mix = await db.selectFrom('mixes').select(['sessionId', 'data']).where('id', '=', mixId).executeTakeFirst();
+        if (!mix)
+            return notFound(c);
+        if (mix.sessionId === null)
+            return bad(c, 'that mix is a template');
+        if (mix.sessionId === sessionId)
+            return bad(c, 'that mix is in this session already');
+        const parsed = parseMixData(mix.data);
+        if (!parsed.ok)
+            return conflict(c, 'the stored mix is not in the current format');
+        const source = await db.selectFrom('tracks').select(['file', 'name', 'position']).where('sessionId', '=', mix.sessionId).execute();
+        const { fileOf, mixOnly, sessionOnly } = matchByName(Object.keys(parsed.data.channels), source, target);
+        const { data } = rekeyChannels(parsed.data, file => fileOf.get(file));
+        return c.json({ data, unmatched: { mixOnly, sessionOnly } } satisfies MixSourceData);
+    });
 };
+
+// One row per mix of GET /api/sessions/:id/mix-sources: `channels` has the
+// mix's channel keys, each with its track in the mix's own session (name null
+// if that file isn't a track there any more).
+type MixSourceRow = {
+    id: number,
+    name: string,
+    updatedAt: Date | string,
+    authorName: string | null,
+    sessionId: number,
+    folder: string,
+    title: string | null,
+    recordedAt: Date | string | null,
+    songTitle: string | null,
+    channels: { file: string, name: string | null, position: number | null }[],
+};
+
+// The session's tracks, to match another session's mix against; undefined if
+// there's no such session.
+async function tracksForMatching(db: Kysely<Database>, sessionId: number): Promise<NamedTrack[] | undefined> {
+    const rows = await db.selectFrom('sessions')
+        .leftJoin('tracks', 'tracks.sessionId', 'sessions.id')
+        .select(['tracks.file', 'tracks.name', 'tracks.position'])
+        .where('sessions.id', '=', sessionId)
+        .execute();
+    if (rows.length === 0)
+        return undefined;
+    return rows.flatMap(t => t.file === null || t.name === null ? [] : [{ file: t.file, name: t.name, position: t.position }]);
+}
 
 function mayChangeNote(c: Ctx, authorId: string | null): boolean {
     const user = currentUser(c);
