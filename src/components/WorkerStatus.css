@@ -46,6 +46,7 @@
 .workerStatus .done { color: #8fd694; }
 .workerStatus .failed { color: #ff8a8a; }
 .workerStatus .stale { color: #ff8a8a; font-weight: 600; }
+.workerStatus .held { color: #e0b85a; }
 .workerStatus .warning { color: #ffcf7a; }
 
 .workerStatus .jobError summary {
