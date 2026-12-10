@@ -50,6 +50,7 @@ export async function createTestApp(opts: {
         metadata: opts.metadataFetch
             ? createMetadata({ contact: 'https://example.com/contact', fetch: opts.metadataFetch, minIntervalMs: 0 })
             : null,
+        songFilesDir: join(dir, '.song-files'),
     };
     const app = createApp(deps);
 

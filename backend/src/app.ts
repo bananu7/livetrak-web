@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { type AppDeps, type AppEnv, type RouteModule, sessionMiddleware } from './http.js';
 import { adminRoutes } from './routes/admin.js';
+import { attachmentRoutes } from './routes/attachments.js';
 import { editRoutes } from './routes/edit.js';
 import { meRoutes } from './routes/me.js';
 import { metadataRoutes } from './routes/metadata.js';
@@ -15,6 +16,7 @@ const routes: RouteModule[] = [
     sessionRoutes,
     songRoutes,
     metadataRoutes,
+    attachmentRoutes,
     editRoutes,
     uploadRoutes,
     adminRoutes,

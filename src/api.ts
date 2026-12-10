@@ -4,7 +4,7 @@
 
 import type {
     JobsOverview, MetadataSearch, MixInput, NoteInput, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
-    Song, SongDetail, SongInput, SongWithCoverSource, TrackListPut, UploadBatch, UploadDeclaration,
+    Song, SongAttachment, SongAttachmentPatch, SongDetail, SongInput, SongWithCoverSource, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
 export type Role = 'listener' | 'editor' | 'admin';
@@ -133,6 +133,51 @@ export function fetchSongCover(id: number): Promise<SongWithCoverSource> {
 
 export function deleteSongCover(id: number): Promise<void> {
     return request(`/api/songs/${id}/cover`, { method: 'DELETE' });
+}
+
+// --- song attachments: sheet music, tabs, charts (writes need editor) --------------
+
+export function listSongAttachments(songId: number): Promise<SongAttachment[]> {
+    return request(`/api/songs/${songId}/attachments`);
+}
+
+// One file as multipart/form-data. XMLHttpRequest rather than fetch, because
+// only it reports upload progress. `onProgress` gets the bytes sent so far.
+export function uploadSongAttachment(songId: number, file: File, onProgress: (sent: number, total: number) => void): Promise<SongAttachment> {
+    return new Promise((resolve, reject) => {
+        const form = new FormData();
+        form.set('file', file);
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/api/songs/${songId}/attachments`);
+        xhr.responseType = 'json';
+        xhr.upload.onprogress = e => {
+            if (e.lengthComputable)
+                onProgress(e.loaded, e.total);
+        };
+        xhr.onload = () => {
+            const body = xhr.response as (SongAttachment & { error?: unknown, details?: unknown }) | null;
+            if (xhr.status >= 200 && xhr.status < 300 && body) {
+                resolve(body);
+                return;
+            }
+            let message = typeof body?.error === 'string' ? body.error : `${xhr.status} ${xhr.statusText}`;
+            if (Array.isArray(body?.details))
+                message += `: ${body.details.join('; ')}`;
+            reject(new ApiError(xhr.status, message));
+        };
+        xhr.onerror = () => reject(new ApiError(0, 'the upload was interrupted'));
+        xhr.onabort = () => reject(new ApiError(0, 'the upload was cancelled'));
+        xhr.send(form);
+    });
+}
+
+// the uploader or an admin; a new filename must keep its extension
+export function patchSongAttachment(id: number, body: SongAttachmentPatch): Promise<SongAttachment> {
+    return request(`/api/song-attachments/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export function deleteSongAttachment(id: number): Promise<void> {
+    return request(`/api/song-attachments/${id}`, { method: 'DELETE' });
 }
 
 export function createRegion(sessionId: number, body: RegionInput): Promise<SessionRegion> {

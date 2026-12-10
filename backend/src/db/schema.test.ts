@@ -2,6 +2,7 @@ import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, createUnmigratedTestDb } from '../test/db.js';
 import { migrateDown, migrateToLatest } from './migrate.js';
+import { migrations } from './migrations/index.js';
 import type { Database } from './schema.js';
 
 // Every table and column of the Kysely types, in database (snake_case) form.
@@ -16,6 +17,7 @@ const EXPECTED: Record<string, string[]> = {
     markers: ['id', 'session_id', 'marker_index', 'position_seconds', 'label'],
     songs: ['id', 'title', 'notes', 'created_at', 'updated_at', 'artist', 'release', 'year', 'mb_recording_id',
         'mb_release_id', 'cover_file', 'cover_mime', 'spotify_url', 'youtube_url'],
+    song_attachments: ['id', 'song_id', 'filename', 'stored_name', 'mime_type', 'size', 'label', 'instrument', 'uploaded_by', 'created_at'],
     regions: ['id', 'session_id', 'start_seconds', 'end_seconds', 'song_id', 'source', 'confidence', 'confirmed_by', 'confirmed_at', 'created_at', 'updated_at'],
     notes: ['id', 'session_id', 'region_id', 'at_seconds', 'author_id', 'body', 'created_at', 'updated_at'],
     mixes: ['id', 'session_id', 'name', 'author_id', 'song_id', 'region_id', 'data', 'data_version', 'created_at', 'updated_at', 'at_seconds'],
@@ -44,14 +46,13 @@ describe('migrations', () => {
     it('apply from scratch, are idempotent, and revert cleanly', { timeout: 30_000 }, async () => {
         const db = await createUnmigratedTestDb();
         try {
-            const all = ['applied 0001_initial', 'applied 0002_uploads', 'applied 0003_mix_snapshots', 'applied 0004_usernames', 'applied 0006_song_metadata'];
+            // from the index, so adding a migration doesn't mean editing this test
+            const names = Object.keys(migrations);
+            const all = names.map(n => `applied ${n}`);
             expect(await migrateToLatest(db)).toEqual(all);
             expect(await migrateToLatest(db)).toEqual([]);
-            expect(await migrateDown(db)).toEqual(['reverted 0006_song_metadata']);
-            expect(await migrateDown(db)).toEqual(['reverted 0004_usernames']);
-            expect(await migrateDown(db)).toEqual(['reverted 0003_mix_snapshots']);
-            expect(await migrateDown(db)).toEqual(['reverted 0002_uploads']);
-            expect(await migrateDown(db)).toEqual(['reverted 0001_initial']);
+            for (const name of [...names].reverse())
+                expect(await migrateDown(db)).toEqual([`reverted ${name}`]);
             expect(await columns(db)).toEqual({});
             expect(await migrateToLatest(db)).toEqual(all);
         } finally {

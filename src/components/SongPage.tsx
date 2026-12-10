@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react'
 import type { SongDetail, SongMetadata } from '../../backend/src/api/types'
-import { ApiError, getSong } from '../api'
+import { ApiError, type Me, getSong, hasRole } from '../api'
 import { formatBpm } from '../regions/regions'
 import {
     formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, songByline, spotifyEmbedUrl, takeOf, youtubeEmbedUrl,
 } from '../songs/songs'
+import { SongAttachments } from './SongAttachments'
 import { SongMetadataEditor } from './SongMetadataEditor'
 import './Songs.css'
 
 export type SongPageProps = {
     songId: number,
     // editors can fill in the original recording, its cover and links
-    canEdit: boolean,
+    me: Me,
 }
 
-export function SongPage({ songId, canEdit }: SongPageProps) {
+export function SongPage({ songId, me }: SongPageProps) {
+    const canEdit = hasRole(me, 'editor');
     const [song, setSong] = useState<SongDetail|null>(null);
     const [error, setError] = useState<string|null>(null);
     const [editing, setEditing] = useState(false);
@@ -76,6 +78,8 @@ export function SongPage({ songId, canEdit }: SongPageProps) {
                             allow="encrypted-media; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />}
                 </div>
             </>}
+
+            <SongAttachments songId={song.id} me={me} />
 
             <h3>Takes ({song.takes.length})</h3>
             {song.takes.length === 0 ? <p className="empty">No takes yet.</p> :

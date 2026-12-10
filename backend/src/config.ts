@@ -1,6 +1,7 @@
 // Environment configuration, read once at startup.
 
 import { dirname, join, resolve } from 'node:path';
+import { defaultSongFilesDir } from './songFiles.js';
 
 // What anything that talks to the database through Better Auth needs: the
 // server, and the users script.
@@ -18,6 +19,8 @@ export type Config = AuthConfig & {
     sessionRoot: string,
     // staging area for uploads; must be on the same file system as sessionRoot
     uploadDir: string,
+    // song attachments (sheet music, tabs); SONG_FILES_DIR, by default next to uploadDir
+    songFilesDir: string,
     // apply pending migrations before serving
     migrateOnStart: boolean,
     // cache for downloaded song covers; by default next to uploadDir, on the same volume
@@ -57,6 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         port: Number(env.PORT ?? 8080),
         sessionRoot: required(env, 'SESSION_ROOT'),
         uploadDir,
+        songFilesDir: env.SONG_FILES_DIR || defaultSongFilesDir(uploadDir),
         migrateOnStart: env.MIGRATE_ON_START !== '0',
         songCoversDir: env.SONG_COVERS_DIR || join(dirname(resolve(uploadDir)), '.livetrak-song-covers'),
         metadataContact,

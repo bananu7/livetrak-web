@@ -4,6 +4,7 @@ import * as m0002 from './0002_uploads.js';
 import * as m0003 from './0003_mix_snapshots.js';
 import * as m0004 from './0004_usernames.js';
 import * as m0006 from './0006_song_metadata.js';
+import * as m0007 from './0007_song_attachments.js';
 
 // Listed explicitly (not read from the directory) so the compiled output needs
 // no file-system lookups. Names sort in apply order; never rename or edit a
@@ -14,4 +15,5 @@ export const migrations: Record<string, Migration> = {
     '0003_mix_snapshots': m0003,
     '0004_usernames': m0004,
     '0006_song_metadata': m0006,
+    '0007_song_attachments': m0007,
 };
