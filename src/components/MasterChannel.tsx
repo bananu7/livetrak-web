@@ -25,7 +25,7 @@ function BusChannel(props: Omit<BusChannelProps, 'controller'> & { name: string,
         <div style={{width: '100%'}}>
             <MuteButton muted={state.mute} onClick={() => props.onChange({ ...state, mute: !state.mute })} />
         </div>
-        <div style={{display: 'flex', marginLeft: '-10px'}}>
+        <div className="faderRow">
             <Fader setValue={pos => props.onChange({ ...state, volumeDb: faderToDb(pos) })} value={dbToFader(state.volumeDb)} color={props.color} />
             <Meter name={props.name} stereo={props.stereo} />
         </div>
