@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-    ACCEPTED_EXTENSIONS, checkFileType, cleanupOrphanSongFiles, contentDisposition, defaultSongFilesDir, newStoredName,
+    ACCEPTED_EXTENSIONS, checkFileType, cleanupOrphanSongFiles, contentDisposition, defaultSongCoversDir, defaultSongFilesDir, newStoredName,
     readUpload, sanitizeFilename, storedPath, storeFile,
 } from './songFiles.js';
 import { createTestDb } from './test/db.js';
@@ -17,9 +17,16 @@ const MUSICXML = bytes('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-
 const SVG = bytes('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 const HTML = bytes('<!doctype html><html><script>alert(document.cookie)</script></html>');
 
-describe('defaultSongFilesDir', () => {
-    it('is a sibling of the upload directory', () => {
-        expect(defaultSongFilesDir('/data/.livetrak-uploads')).toBe('/data/.livetrak-song-files');
+describe('the default directories', () => {
+    // the volume's root isn't the backend's to write; the upload directory is
+    it('are inside the upload directory', () => {
+        expect(defaultSongFilesDir('/data/.livetrak-uploads')).toBe('/data/.livetrak-uploads/song-files');
+        expect(defaultSongCoversDir('/data/.livetrak-uploads')).toBe('/data/.livetrak-uploads/song-covers');
+    });
+
+    it('are not names the staging cleanup removes (batch ids, all digits)', () => {
+        for (const dir of [defaultSongFilesDir('/u'), defaultSongCoversDir('/u')])
+            expect(/^\d+$/.test(dir.split('/').pop()!)).toBe(false);
     });
 });
 

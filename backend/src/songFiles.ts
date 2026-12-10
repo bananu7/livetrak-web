@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Kysely } from 'kysely';
 import type { SongAttachmentKind } from './api/types.js';
 import type { Database } from './db/schema.js';
@@ -20,10 +20,18 @@ export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 const MAX_BODY_OVERHEAD = 64 * 1024;
 export const MAX_FILENAME_LENGTH = 200;
 
-// SONG_FILES_DIR's default: next to the upload staging directory, so it is on
-// the backend's volume without any deployment change.
+// SONG_FILES_DIR's default: inside the upload staging directory. That is the
+// one place on the volume the deployment hands to the backend's user (the
+// volume's root belongs to root, so a sibling directory can't be made), and so
+// it needs no deployment change. The staging cleanup only removes entries
+// named by a batch id, all digits (upload/batches.ts), never this one.
 export function defaultSongFilesDir(uploadDir: string): string {
-    return join(dirname(uploadDir), '.livetrak-song-files');
+    return join(uploadDir, 'song-files');
+}
+
+// SONG_COVERS_DIR's default, in the same place for the same reason.
+export function defaultSongCoversDir(uploadDir: string): string {
+    return join(uploadDir, 'song-covers');
 }
 
 // --- accepted types ---------------------------------------------------------------
