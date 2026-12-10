@@ -164,7 +164,7 @@ export function RegionPanel(props: RegionPanelProps) {
                                     {props.songs.map(s => <option key={s.id} value={s.title} />)}
                                 </datalist>
                                 <button type="submit" disabled={busy || title.trim() === (r.songTitle ?? '')}>
-                                    {title.trim() === '' ? (r.songTitle ? 'Clear label' : 'Label') : findSong(props.songs, title) ? 'Label' : 'New song'}
+                                    {busy ? 'Saving…' : title.trim() === '' ? (r.songTitle ? 'Clear label' : 'Label') : findSong(props.songs, title) ? 'Label' : 'New song'}
                                 </button>
                             </form>
                             <button disabled={busy || !canSplit(r, t)} onClick={split}
