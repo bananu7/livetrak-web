@@ -3,7 +3,7 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    RegionInput, RegionPatch, SessionDetail, SessionRegion, SessionSummary, SessionTrack, Song, SongInput,
+    JobsOverview, RegionInput, RegionPatch, SessionDetail, SessionRegion, SessionSummary, SessionTrack, Song, SongInput,
     TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
@@ -136,6 +136,13 @@ export function finishUpload(id: number): Promise<{ sessionId: number }> {
 
 export function abortUpload(id: number): Promise<void> {
     return request(`/api/uploads/${id}`, { method: 'DELETE' });
+}
+
+// --- admin -----------------------------------------------------------------------
+
+// the analysis job queue, for the worker debug page
+export function getJobs(): Promise<JobsOverview> {
+    return request('/api/admin/jobs');
 }
 
 // URL of a file in the session folder (audio, peaks); usable as <audio src>.

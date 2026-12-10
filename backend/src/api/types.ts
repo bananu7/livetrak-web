@@ -200,3 +200,35 @@ export type UploadBatch = {
 };
 // POST /api/uploads body
 export type UploadDeclaration = { folder: string, files: { name: string, size: number }[] };
+
+// GET /api/admin/jobs (admin): the analysis queue, for the worker debug page.
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
+export type JobInfo = {
+    id: number,
+    type: string,
+    status: JobStatus,
+    payload: unknown,
+    // from payload.sessionId, when the job is about a session that still exists
+    sessionId: number | null,
+    sessionFolder: string | null,
+    priority: number,
+    attempts: number,
+    maxAttempts: number,
+    runAfter: string,
+    lockedBy: string | null,
+    // refreshed by the worker's heartbeat while it runs the job
+    lockedAt: string | null,
+    lastError: string | null,
+    createdAt: string,
+    updatedAt: string,
+    finishedAt: string | null,
+};
+export type JobsOverview = {
+    // server clock, to age lockedAt / runAfter without trusting the browser's
+    now: string,
+    counts: { type: string, status: JobStatus, count: number }[],
+    // every running job, the queue in claim order (capped), the most recently finished (capped)
+    running: JobInfo[],
+    queued: JobInfo[],
+    finished: JobInfo[],
+};
