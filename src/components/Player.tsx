@@ -65,7 +65,6 @@ export function Player(props: PlayerProps) {
     // listener's own and isn't saved.
     const [freeMix, setFreeMix] = useState<MixData | null>(null);
     const [songMix, setSongMix] = useState<SongMix | null>(null);
-    const [songMixesOn, setSongMixesOn] = useState(true);
     const songMixRef = useRef(songMix);
     songMixRef.current = songMix;
 
@@ -204,12 +203,20 @@ export function Player(props: PlayerProps) {
             setSelectedRegionId(there.id);
     }, [loaded, startAt, regions, props.audioSystem]);
 
-    // switch to a song's mix when the playhead enters it, and back to the free
-    // mix when it leaves
+    // switch to a song's mix when the playhead enters it; leaving it for a gap
+    // or a song without a mix, the mixer stays as it was (the song's mix, with
+    // any unsaved changes, becomes the free mix), so it carries over
     useEffect(() => {
-        if (freeMix)
-            setSongMix(prev => nextSongMix(prev, playingId, songMixesOn, mixesByRegion, trackFiles, freeMix));
-    }, [playingId, songMixesOn, mixesByRegion, trackFiles, freeMix]);
+        if (!freeMix)
+            return;
+        const prev = songMixRef.current;
+        const next = nextSongMix(prev, playingId, mixesByRegion, trackFiles, freeMix);
+        if (next === prev)
+            return;
+        if (prev && !next)
+            setFreeMix(prev.current);
+        setSongMix(next);
+    }, [playingId, mixesByRegion, trackFiles, freeMix]);
 
     const mix = songMix?.current ?? freeMix;
 
@@ -434,8 +441,6 @@ export function Player(props: PlayerProps) {
                     playing: selectedPlaying,
                     modified: selectedPlaying && !sameMix(songMix!.current, songMix!.saved),
                 }}
-                songMixesOn={songMixesOn}
-                onSongMixesOn={setSongMixesOn}
                 onSaveSongMix={saveSongMix}
                 onRemoveSongMix={removeSongMix}
                 onRevertSongMix={() => setSongMix(s => s && { ...s, current: s.saved })}
