@@ -40,6 +40,10 @@ describe('song read API', () => {
         await t.db.insertInto('analysis').values({
             sessionId: newer, regionId: takeNew, kind: 'tempo', data: JSON.stringify({ bpm: 121.5, beats: [] }),
         }).execute();
+        // the older session has been analysed since: a beat map, 90 BPM throughout
+        await t.db.insertInto('analysis').values({
+            sessionId: older, kind: 'beats', data: JSON.stringify({ beats: Array.from({ length: 300 }, (_, i) => i / 1.5) }),
+        }).execute();
 
         const note = async (key: string, values: { sessionId: number, regionId?: number | null, atSeconds?: number | null, authorId?: string | null, createdAt?: string }) => {
             const row = await t.db.insertInto('notes').values({ body: key, authorId: editorId, ...values })
@@ -83,6 +87,8 @@ describe('song read API', () => {
             source: 'manual', confirmed: true,
         });
         expect(body!.takes[1]).toMatchObject({ bpm: null, source: 'auto', confirmed: false });
+        // read off its session's beat map
+        expect(body!.takes[2]).toMatchObject({ regionId: takeOld, bpm: 90 });
         expect(body!.takes[3]).toMatchObject({ sessionFolder: 'odd-folder', recordedAt: null });
     });
 

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from livetrak_worker.db import Region, Session, SessionRegion, Track
+from livetrak_worker.db import Region, Session, Track
 from livetrak_worker.segment import Span, drop_overlapping
 
 
@@ -32,8 +32,6 @@ class FakeStore:
     # (kind, session_id, track_id, region_id) -> row, like the unique constraint
     analysis: dict[tuple[str, int, int | None, int | None], dict[str, Any]] = field(default_factory=dict)
     heartbeats: int = 0
-    # test hook: called with the region on every get_region, e.g. to move it mid-job
-    on_get_region: Callable[[FakeRegion], None] | None = None
     _next_id: int = 1
 
     def get_session(self, session_id: int) -> Session | None:
@@ -44,15 +42,6 @@ class FakeStore:
 
     def get_markers(self, session_id: int) -> list[float]:
         return sorted(self.markers.get(session_id, []))
-
-    def get_region(self, region_id: int) -> SessionRegion | None:
-        for session_id, regions in self.regions.items():
-            for r in regions:
-                if r.id == region_id:
-                    if self.on_get_region:
-                        self.on_get_region(r)
-                    return SessionRegion(r.id, session_id, r.start, r.end)
-        return None
 
     def upsert_analysis(self, *, session_id: int, track_id: int | None, region_id: int | None,
                         kind: str, version: int, data: dict[str, Any] | None,

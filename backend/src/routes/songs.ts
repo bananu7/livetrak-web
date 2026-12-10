@@ -3,6 +3,7 @@
 
 import { sql } from 'kysely';
 import type { ApiError, SongDetail, SongNote, SongTake } from '../api/types.js';
+import { regionBpm } from '../analysis/beats.js';
 import { requireRole, type RouteModule } from '../http.js';
 import { parseId } from './input.js';
 
@@ -33,11 +34,7 @@ export const songRoutes: RouteModule = (app, { db }) => {
                     'r.id as regionId', 'r.sessionId', 's.folder as sessionFolder', 's.title as sessionTitle',
                     's.recordedAt', 'r.startSeconds', 'r.endSeconds', 'r.source', 'r.confirmedAt',
                 ])
-                .select(eb => eb.selectFrom('analysis')
-                    .select(sql<number | null>`(analysis.data->>'bpm')::float8`.as('bpm'))
-                    .whereRef('analysis.regionId', '=', 'r.id')
-                    .where('analysis.kind', '=', 'tempo')
-                    .as('bpm'))
+                .select(regionBpm('r').as('bpm'))
                 .where('r.songId', '=', id)
                 .orderBy(sql`s.recorded_at desc nulls last`)
                 .orderBy('s.folder', 'desc')

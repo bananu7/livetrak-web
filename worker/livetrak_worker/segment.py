@@ -77,6 +77,15 @@ class Params:
     min_drumless_seconds: float = 60.0
     # confidence factor for drumless sections
     drumless_confidence: float = 0.7
+    # the session beat map (`playing_stretches`): deliberately more generous
+    # than the song spans, since a person may draw a region anywhere
+    beat_on_below_loud_db: float = 20.0
+    # a pause this long resets the beat tracker (the next song has its own tempo)
+    beat_gap_seconds: float = 4.0
+    beat_min_seconds: float = 8.0
+    beat_pad_seconds: float = 2.0
+    # a level curve with no contrast still counts as playing throughout if it is this loud
+    beat_always_on_db: float = -60.0
 
 
 @dataclass(frozen=True)
@@ -266,6 +275,44 @@ def segment(levels_db: np.ndarray, markers: Sequence[float] = (), params: Params
             if kind == "drumless":
                 conf = round(conf * p.drumless_confidence, 3)
         out.append(Span(round(start, 3), round(end, 3), conf))
+    return out
+
+
+def playing_stretches(levels_db: np.ndarray, params: Params = Params()) -> list[tuple[float, float]]:
+    """(start, end) seconds of every stretch where `levels_db` says someone is playing.
+
+    For the session beat map: beats are tracked over all of these, once, so a
+    region's tempo can be read off the map wherever a person later puts its
+    bounds. That is why this doesn't reuse the song spans: it has no minimum
+    song length, no re-splitting, and a lower bar (`beat_on_below_loud_db`
+    under the loud level, so quiet verses and count-ins are in). Pass the drum
+    tracks' level when the session has drums, else the combined level.
+
+    Pauses of `beat_gap_seconds` or more separate stretches, so the tracker
+    starts afresh after them. A curve with no contrast is one stretch if it is
+    loud throughout (a session that is a single take) and none if it is quiet.
+    """
+    p = params
+    fs = p.frame_seconds
+    n = len(levels_db)
+    if n == 0:
+        return []
+    raw = np.asarray(levels_db, dtype=np.float64)
+    sm = smooth(raw, max(1, round(p.drum_smooth_seconds / fs)))
+    loud = float(np.percentile(sm, p.loud_percentile))
+    floor = float(np.percentile(sm, p.floor_percentile))
+    if loud - floor < p.min_contrast_db:
+        return [(0.0, round(n * fs, 3))] if floor > p.beat_always_on_db else []
+    # never so low that the floor itself counts as playing
+    threshold = max(loud - p.beat_on_below_loud_db, floor + p.min_contrast_db / 2)
+    on = merge_gaps(runs(sm > threshold), max(1, round(p.beat_gap_seconds / fs)))
+    out: list[tuple[float, float]] = []
+    for a, b in on:
+        if (b - a) * fs < p.beat_min_seconds:
+            continue
+        start = max(a * fs - p.beat_pad_seconds, out[-1][1] if out else 0.0)
+        end = min(b * fs + p.beat_pad_seconds, n * fs)
+        out.append((round(start, 3), round(end, 3)))
     return out
 
 
