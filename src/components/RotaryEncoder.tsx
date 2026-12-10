@@ -24,8 +24,8 @@ export function RotaryEncoder(props: PropsWithChildren<RotaryEncoderProps>) {
             props.setValue(props.value + delta);
         } else if (e.deltaY > 0 && props.value > minVal) { // TODO make sure it never gets below minVal
             props.setValue(props.value - delta);
-        }       
-    }, [props.value]);
+        }
+    }, [props.value, props.setValue, zeroAtCenter]);
 
     return (
         <div className="rotaryWrapper" onWheel={wheelHandler}>

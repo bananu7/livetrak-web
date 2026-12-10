@@ -1,66 +1,27 @@
-import { useState, useCallback } from 'react'
 import { RotaryEncoder } from './RotaryEncoder'
-import { ChannelController } from '../audio'
+import type { ChannelState } from '../../backend/src/api/types'
+import { eqDbToKnob, knobToEqDb } from '../mix/mix'
 
 export type ChannelStripProps = {
-    controller: ChannelController,
+    state: ChannelState,
+    onChange: (state: ChannelState) => void,
 }
 
-const EQ_DB_RANGE = 15;
-
 export function ChannelStrip(props: ChannelStripProps) {
-    // TODO probably shouldn't store that here
-    const [eqBypass, setEqBypass] = useState(false);
-    const [fx, setFxState] = useState(0);
-    const [high, setHighState] = useState(0);
-    const [lowCut, setLowCut] = useState(false);
-    const [low, setLowState] = useState(0);
-    const [mid, setMidState] = useState(0);
-    const [pan, setPanState] = useState(0);
+    const s = props.state;
+    const set = (patch: Partial<ChannelState>) => props.onChange({ ...s, ...patch });
+    const setEq = (patch: Partial<ChannelState['eq']>) => set({ eq: { ...s.eq, ...patch } });
 
-    const eqBypassToggle = useCallback(() => {
-        const bypass = !eqBypass;
-        props.controller.setEqBypass(bypass);
-        setEqBypass(bypass);
-    }, [eqBypass, props.controller]);
+    const fx = <RotaryEncoder value={s.fxSend} setValue={f => set({ fxSend: f })} zeroAtCenter={false} color="blue">FX</RotaryEncoder>;
+    const pan = <RotaryEncoder value={s.pan} setValue={p => set({ pan: p })} color="red">PAN</RotaryEncoder>;
 
-    const lowCutToggle = useCallback(() => {
-        const cut = !lowCut;
-        props.controller.setLowCutEnabled(cut);
-        setLowCut(cut);
-    }, [lowCut, props.controller]);
-
-    const setHigh = useCallback((g: number) => {
-        setHighState(g);
-        props.controller.setHighGain(g * EQ_DB_RANGE);
-    }, [props.controller]);
-
-    const setMid = useCallback((g: number) => {
-        setMidState(g);
-        props.controller.setMidGain(g * EQ_DB_RANGE);
-    }, [props.controller]);
-
-    const setLow = useCallback((g: number) => {
-        setLowState(g);
-        props.controller.setLowGain(g * EQ_DB_RANGE);
-    }, [props.controller]);
-
-    const setPan = useCallback((p: number) => {
-        setPanState(p);
-        props.controller.setPan(p);
-    }, [props.controller]);
-
-    const setFx = useCallback((f: number) => {
-        setFxState(f);
-        props.controller.setFxSend(f);
-    }, [props.controller]);
-
-    // short-circuit if bypass is enabled
-    if (eqBypass) {
+    // EQ OFF bypasses the EQ (low cut included) but not FX and pan; the EQ's
+    // settings are kept for when it's turned back on
+    if (s.eq.bypass) {
         return (<div className="strip">
-            <button className={"toggled"} onClick={eqBypassToggle}>EQ OFF</button>
-            <RotaryEncoder value={fx} setValue={setFx} zeroAtCenter={false} color="blue">FX</RotaryEncoder>
-            <RotaryEncoder value={pan} setValue={setPan} color="red">PAN</RotaryEncoder>
+            <button className={"toggled"} onClick={() => setEq({ bypass: false })}>EQ OFF</button>
+            {fx}
+            {pan}
             <button>LOW CUT</button>
             <RotaryEncoder value={0} color="green">HIGH</RotaryEncoder>
             <RotaryEncoder value={0} color="green">FREQ</RotaryEncoder>
@@ -70,14 +31,14 @@ export function ChannelStrip(props: ChannelStripProps) {
     }
 
     return (<div className="strip">
-        <button onClick={eqBypassToggle}>EQ OFF</button>
-        <RotaryEncoder value={fx} setValue={setFx} zeroAtCenter={false} color="blue">FX</RotaryEncoder>
-        <RotaryEncoder value={pan} setValue={setPan} color="red">PAN</RotaryEncoder>
-        <button className={lowCut ? "toggled" : ""} onClick={lowCutToggle}>LOW CUT</button>
-        <RotaryEncoder value={high} setValue={setHigh} color="green">HIGH</RotaryEncoder>
+        <button onClick={() => setEq({ bypass: true })}>EQ OFF</button>
+        {fx}
+        {pan}
+        <button className={s.eq.lowCut ? "toggled" : ""} onClick={() => setEq({ lowCut: !s.eq.lowCut })}>LOW CUT</button>
+        <RotaryEncoder value={eqDbToKnob(s.eq.highDb)} setValue={v => setEq({ highDb: knobToEqDb(v) })} color="green">HIGH</RotaryEncoder>
         {/* TODO freq is a special case */}
         <RotaryEncoder value={0} color="green">FREQ</RotaryEncoder>
-        <RotaryEncoder value={mid} setValue={setMid} color="green">MID</RotaryEncoder>
-        <RotaryEncoder value={low} setValue={setLow} color="green">LOW</RotaryEncoder>
+        <RotaryEncoder value={eqDbToKnob(s.eq.midDb)} setValue={v => setEq({ midDb: knobToEqDb(v) })} color="green">MID</RotaryEncoder>
+        <RotaryEncoder value={eqDbToKnob(s.eq.lowDb)} setValue={v => setEq({ lowDb: knobToEqDb(v) })} color="green">LOW</RotaryEncoder>
     </div>);
 }
