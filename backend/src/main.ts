@@ -1,9 +1,11 @@
+import { mkdir } from 'node:fs/promises';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { createAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db/connect.js';
 import { migrateToLatest } from './db/migrate.js';
+import { createMetadata } from './metadata/client.js';
 import { cleanupStaleUploads } from './upload/batches.js';
 
 const config = loadConfig();
@@ -19,7 +21,20 @@ const auth = createAuth(db, {
     baseURL: config.publicUrl,
     trustedProxies: config.trustedProxies,
 });
-const app = createApp({ db, auth, sessionRoot: config.sessionRoot, uploadDir: config.uploadDir });
+// The cover cache is made here so a volume we can't write to shows up at
+// startup, not at the first cover; covers are an extra, so it isn't fatal.
+await mkdir(config.songCoversDir, { recursive: true })
+    .catch(e => console.error(`can't create the cover cache ${config.songCoversDir}`, e));
+if (config.metadataContact === null)
+    console.log('METADATA_CONTACT is not set: MusicBrainz search and cover downloads are off');
+
+const app = createApp({
+    db, auth,
+    sessionRoot: config.sessionRoot,
+    uploadDir: config.uploadDir,
+    coversDir: config.songCoversDir,
+    metadata: config.metadataContact === null ? null : createMetadata({ contact: config.metadataContact }),
+});
 
 const server = serve({ fetch: app.fetch, port: config.port }, info => {
     console.log(`listening on :${info.port}`);

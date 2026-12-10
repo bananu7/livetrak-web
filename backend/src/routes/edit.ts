@@ -9,16 +9,19 @@
 import type { Context } from 'hono';
 import type { Kysely } from 'kysely';
 import type {
-    ApiError, MixTemplate, SessionMix, SessionNote, SessionRegion, SessionTrack, Song, WithUnmatched,
+    ApiError, MixTemplate, SessionMix, SessionNote, SessionRegion, SessionTrack, WithUnmatched,
 } from '../api/types.js';
 import { NEW_SESSION_PRIORITY, queueSessionAnalysis } from '../analysis/backfill.js';
 import { drumTrackIds, isDrumTrack } from '../analysis/drums.js';
 import { queueRegionTempo } from '../analysis/regionTempo.js';
 import { regionQuery, toSessionRegion } from '../db/regions.js';
+import { getSong, songQuery, toSong } from '../db/songs.js';
 import type { Database } from '../db/schema.js';
 import { type AppEnv, currentUser, hasRole, requireRole, type RouteModule } from '../http.js';
+import { removeCover } from '../metadata/covers.js';
 import { MIX_DATA_VERSION, type MixData, parseMixData, rekeyChannels } from '../mix/format.js';
 import { Fields, jsonObject, parseId } from './input.js';
+import { SONG_METADATA_FIELDS, songMetadataFields } from './songInput.js';
 
 type Ctx = Context<AppEnv>;
 
@@ -33,7 +36,7 @@ function isUniqueViolation(e: unknown): boolean {
 
 const iso = (d: Date | string) => (d instanceof Date ? d : new Date(d)).toISOString();
 
-export const editRoutes: RouteModule = (app, { db }) => {
+export const editRoutes: RouteModule = (app, { db, coversDir }) => {
     const editor = requireRole('editor');
 
     // --- sessions ---------------------------------------------------------------
@@ -121,31 +124,26 @@ export const editRoutes: RouteModule = (app, { db }) => {
     // --- songs ----------------------------------------------------------------------
 
     app.get('/api/songs', requireRole('listener'), async c => {
-        const rows = await db.selectFrom('songs')
-            .leftJoin('regions', 'regions.songId', 'songs.id')
-            .select(['songs.id', 'songs.title', 'songs.notes'])
-            .select(eb => eb.fn.count<string>('regions.id').as('regionCount'))
-            .groupBy('songs.id')
-            .orderBy('songs.title')
-            .execute();
-        return c.json(rows.map((r): Song => ({ ...r, regionCount: Number(r.regionCount) })));
+        const rows = await songQuery(db).orderBy('songs.title').execute();
+        return c.json(rows.map(toSong));
     });
 
     app.post('/api/songs', editor, async c => {
         const body = await jsonObject(c);
         if (body === null)
             return bad(c, 'expected a JSON object');
-        const f = new Fields(body, ['title', 'notes']);
+        const f = new Fields(body, ['title', 'notes', ...SONG_METADATA_FIELDS]);
         const title = f.string('title', { max: 200 });
         const notes = f.nullableString('notes', 10_000);
+        const metadata = songMetadataFields(f);
         if (f.errors.length > 0)
             return bad(c, f.errors);
         try {
             const row = await db.insertInto('songs')
-                .values({ title, notes: notes ?? null })
-                .returning(['id', 'title', 'notes'])
+                .values({ title, notes: notes ?? null, ...metadata })
+                .returning('id')
                 .executeTakeFirstOrThrow();
-            return c.json({ ...row, regionCount: 0 } satisfies Song, 201);
+            return c.json((await getSong(db, row.id))!, 201);
         } catch (e) {
             if (isUniqueViolation(e))
                 return conflict(c, 'a song with that title exists');
@@ -158,9 +156,10 @@ export const editRoutes: RouteModule = (app, { db }) => {
         const body = await jsonObject(c);
         if (id === null || body === null)
             return bad(c, id === null ? 'invalid song id' : 'expected a JSON object');
-        const f = new Fields(body, ['title', 'notes']);
+        const f = new Fields(body, ['title', 'notes', ...SONG_METADATA_FIELDS]);
         const title = f.string('title', { max: 200, optional: true });
         const notes = f.nullableString('notes', 10_000);
+        const metadata = songMetadataFields(f);
         if (f.errors.length > 0)
             return bad(c, f.errors);
         try {
@@ -168,6 +167,7 @@ export const editRoutes: RouteModule = (app, { db }) => {
                 .set({
                     ...(title !== undefined ? { title } : {}),
                     ...(notes !== undefined ? { notes } : {}),
+                    ...metadata,
                     updatedAt: new Date(),
                 })
                 .where('id', '=', id)
@@ -180,14 +180,7 @@ export const editRoutes: RouteModule = (app, { db }) => {
                 return conflict(c, 'a song with that title exists');
             throw e;
         }
-        const songs = await db.selectFrom('songs')
-            .leftJoin('regions', 'regions.songId', 'songs.id')
-            .select(['songs.id', 'songs.title', 'songs.notes'])
-            .select(eb => eb.fn.count<string>('regions.id').as('regionCount'))
-            .where('songs.id', '=', id)
-            .groupBy('songs.id')
-            .executeTakeFirstOrThrow();
-        return c.json({ ...songs, regionCount: Number(songs.regionCount) } satisfies Song);
+        return c.json((await getSong(db, id))!);
     });
 
     // regions keep their bounds; they just lose the song label
@@ -195,8 +188,11 @@ export const editRoutes: RouteModule = (app, { db }) => {
         const id = parseId(c.req.param('id'));
         if (id === null)
             return bad(c, 'invalid song id');
-        const r = await db.deleteFrom('songs').where('id', '=', id).executeTakeFirst();
-        return r.numDeletedRows > 0n ? c.body(null, 204) : notFound(c);
+        const row = await db.deleteFrom('songs').where('id', '=', id).returning('coverFile').executeTakeFirst();
+        if (!row)
+            return notFound(c);
+        await removeCover(coversDir, row.coverFile);
+        return c.body(null, 204);
     });
 
     // --- regions --------------------------------------------------------------------

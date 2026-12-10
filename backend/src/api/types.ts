@@ -182,7 +182,23 @@ export type SessionPatch = { title: string | null };
 export type TrackListPut = { tracks: { id: number, name: string, hidden: boolean }[] };
 
 // GET /api/songs -> Song[]
-export type Song = { id: number, title: string, notes: string | null, regionCount: number };
+export type Song = { id: number, title: string, notes: string | null, regionCount: number } & SongMetadata;
+// The original recording of a song. An editor fills it in, usually by picking
+// a MusicBrainz match (GET /api/metadata/search); nothing is set automatically.
+export type SongMetadata = {
+    artist: string | null,
+    release: string | null,
+    year: number | null,
+    // MusicBrainz ids of the recording and the release picked for it
+    mbRecordingId: string | null,
+    mbReleaseId: string | null,
+    // the cached cover image (GET /api/songs/:id/cover, with a version in the
+    // query so it can be cached for good); null if the song has none
+    coverUrl: string | null,
+    // https://open.spotify.com/track/<id> (or /album/<id>), https://www.youtube.com/watch?v=<id>
+    spotifyUrl: string | null,
+    youtubeUrl: string | null,
+};
 // GET /api/songs/:id: a song with every take of it and the notes left on them.
 // A take is a region labelled with the song.
 export type SongTake = {
@@ -216,7 +232,7 @@ export type SongNote = {
     createdAt: string,
     updatedAt: string,
 };
-export type SongDetail = {
+export type SongDetail = SongMetadata & {
     id: number,
     title: string,
     notes: string | null,
@@ -226,7 +242,29 @@ export type SongDetail = {
     sessionNotes: SongNote[],
 };
 // POST /api/songs, PATCH /api/songs/:id (partial)
-export type SongInput = { title: string, notes?: string | null };
+// The metadata fields: null clears one; links are checked and normalised
+// (400 unless they are a Spotify track/album or a YouTube video link).
+export type SongInput = { title: string, notes?: string | null } & Partial<Omit<SongMetadata, 'coverUrl'>>;
+
+// GET /api/metadata/search?title=…&artist=… (editor) -> { candidates }: recordings
+// on MusicBrainz for the editor to pick from, best match first. Saving a pick
+// is a PATCH /api/songs/:id with these values.
+export type MetadataCandidate = {
+    recordingId: string,
+    title: string,
+    artist: string,
+    // the release shown for it: an official one if there is any, the earliest first
+    releaseId: string | null,
+    release: string | null,
+    // of the recording's first release
+    year: number | null,
+    // MusicBrainz's match score, 0..100
+    score: number,
+};
+export type MetadataSearch = { candidates: MetadataCandidate[] };
+// POST /api/songs/:id/cover (editor) -> the song with its new cover, and where it came from
+export type CoverSource = 'coverartarchive' | 'deezer' | 'itunes';
+export type SongWithCoverSource = Song & { coverSource: CoverSource };
 
 // POST /api/sessions/:id/regions; PATCH /api/regions/:id (partial, plus `confirm`)
 export type RegionInput = { startSeconds: number, endSeconds: number, songId?: number | null };

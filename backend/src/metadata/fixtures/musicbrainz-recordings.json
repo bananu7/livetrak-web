@@ -1,0 +1,292 @@
+{
+ "created": "2026-12-10T19:42:16.004Z",
+ "count": 221,
+ "offset": 0,
+ "recordings": [
+  {
+   "id": "32c7dd3a-eecf-4a5c-8d84-b66a1b71707c",
+   "score": 100,
+   "title": "Paranoid",
+   "length": 161000,
+   "artist-credit": [
+    {
+     "name": "Black Sabbath",
+     "artist": {
+      "id": "5182c1d9-c7d2-4dad-afa0-ccfeada921a8",
+      "name": "Black Sabbath",
+      "sort-name": "Black Sabbath"
+     }
+    }
+   ],
+   "first-release-date": "1980",
+   "releases": [
+    {
+     "id": "b3f77052-8b22-4e50-84fe-c5e803fdc407",
+     "title": "Axe Attack",
+     "status": "Official",
+     "date": "1980",
+     "country": "GB",
+     "release-group": {
+      "id": "fd9ab360-5404-46f6-a9d3-a976147348db",
+      "title": "Axe Attack",
+      "primary-type": "Album",
+      "secondary-types": [
+       "Compilation"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "f2a998da-96fe-41d8-9385-21784f5b8deb",
+   "score": 100,
+   "title": "Paranoid",
+   "length": 230026,
+   "artist-credit": [
+    {
+     "name": "Black Sabbath",
+     "artist": {
+      "id": "5182c1d9-c7d2-4dad-afa0-ccfeada921a8",
+      "name": "Black Sabbath",
+      "sort-name": "Black Sabbath"
+     }
+    }
+   ],
+   "first-release-date": "2007",
+   "releases": [
+    {
+     "id": "eaae3325-2bfc-4d35-b12b-20f6578cfdcd",
+     "title": "I Love Rock!",
+     "status": "Official",
+     "date": "2007",
+     "country": "FR",
+     "release-group": {
+      "id": "4ab7b6e5-30b7-4b2d-be69-ab74074cd5a4",
+      "title": "I Love Rock!",
+      "primary-type": "Album",
+      "secondary-types": [
+       "Compilation"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "aa6a314b-1e6d-4a68-8c89-b842e17a42ca",
+   "score": 100,
+   "title": "Paranoid",
+   "artist-credit": [
+    {
+     "name": "Black Sabbath",
+     "artist": {
+      "id": "5182c1d9-c7d2-4dad-afa0-ccfeada921a8",
+      "name": "Black Sabbath",
+      "sort-name": "Black Sabbath"
+     }
+    }
+   ],
+   "releases": [
+    {
+     "id": "27a6f0a8-c7d1-4672-a1dc-9d3a764daf75",
+     "title": "1983‐08‐27: Reading Festival, Little John’s Farm, Reading, England, UK",
+     "status": "Bootleg",
+     "release-group": {
+      "id": "7f8151cf-426b-4a0e-8b42-478bd2776879",
+      "title": "Smoke on the Water: Reading Festival 1983",
+      "primary-type": "Album",
+      "secondary-types": [
+       "Live"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "8d0ff138-8a9e-45dc-9d13-c94b465d4d27",
+   "score": 100,
+   "title": "Paranoid",
+   "length": 151853,
+   "artist-credit": [
+    {
+     "name": "Black Sabbath",
+     "artist": {
+      "id": "5182c1d9-c7d2-4dad-afa0-ccfeada921a8",
+      "name": "Black Sabbath",
+      "sort-name": "Black Sabbath"
+     }
+    }
+   ],
+   "first-release-date": "2022-11-11",
+   "releases": [
+    {
+     "id": "ee3511ac-dcff-4c5b-9611-9282b01613dc",
+     "title": "The Broadcast Collection 1970 – 1975",
+     "status": "Bootleg",
+     "date": "2022-11-11",
+     "country": "GB",
+     "release-group": {
+      "id": "94b611ad-16a0-4987-aad9-701302e56e02",
+      "title": "The Broadcast Collection 1970 – 1975",
+      "primary-type": "Other",
+      "secondary-types": [
+       "Live"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "f858f3ed-06bd-4495-aa84-935530dc70c6",
+   "score": 100,
+   "title": "Paranoid",
+   "length": 173000,
+   "artist-credit": [
+    {
+     "name": "Black Sabbath",
+     "artist": {
+      "id": "5182c1d9-c7d2-4dad-afa0-ccfeada921a8",
+      "name": "Black Sabbath",
+      "sort-name": "Black Sabbath"
+     }
+    }
+   ],
+   "first-release-date": "2016-11-11",
+   "releases": [
+    {
+     "id": "c65c0cdf-7cfc-4fe2-a550-5c7e292224c8",
+     "title": "Paranoid (super deluxe)",
+     "status": "Official",
+     "date": "2020",
+     "country": "US",
+     "release-group": {
+      "id": "cc053745-c447-3566-8f27-bed5438c9133",
+      "title": "Paranoid",
+      "primary-type": "Album"
+     }
+    },
+    {
+     "id": "1454b1b2-efdc-4043-b413-5c56343e74ff",
+     "title": "Paranoid (super deluxe)",
+     "status": "Official",
+     "date": "2016-11-11",
+     "country": "US",
+     "release-group": {
+      "id": "cc053745-c447-3566-8f27-bed5438c9133",
+      "title": "Paranoid",
+      "primary-type": "Album"
+     }
+    },
+    {
+     "id": "f5cdf995-12b0-4fbd-a03c-b552a522c479",
+     "title": "Paranoid (super deluxe)",
+     "status": "Official",
+     "date": "2020-10-09",
+     "country": "XE",
+     "release-group": {
+      "id": "cc053745-c447-3566-8f27-bed5438c9133",
+      "title": "Paranoid",
+      "primary-type": "Album"
+     }
+    }
+   ]
+  },
+  {
+   "id": "83fbc045-f736-43ba-b7fb-2ad0a64c7735",
+   "score": 100,
+   "title": "Paranoid",
+   "length": 51013,
+   "artist-credit": [
+    {
+     "name": "Black Sabbath",
+     "artist": {
+      "id": "5182c1d9-c7d2-4dad-afa0-ccfeada921a8",
+      "name": "Black Sabbath",
+      "sort-name": "Black Sabbath"
+     }
+    }
+   ],
+   "first-release-date": "2015",
+   "releases": [
+    {
+     "id": "29559ffc-280d-4fa8-874a-9bad38a07f31",
+     "title": "Schule für E‐Gitarre",
+     "date": "2015",
+     "country": "DE",
+     "release-group": {
+      "id": "a95524c8-6722-4453-8f35-a4533796d0e2",
+      "title": "Schule Für E-Gitarre",
+      "primary-type": "Album",
+      "secondary-types": [
+       "Compilation"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "a215acc4-ddc6-4995-a0d3-158b2b4d01e5",
+   "score": 100,
+   "title": "Paranoid",
+   "length": 166000,
+   "artist-credit": [
+    {
+     "name": "Black Sabbath",
+     "artist": {
+      "id": "5182c1d9-c7d2-4dad-afa0-ccfeada921a8",
+      "name": "Black Sabbath",
+      "sort-name": "Black Sabbath"
+     }
+    }
+   ],
+   "first-release-date": "1989",
+   "releases": [
+    {
+     "id": "aae0dafb-93d3-4492-bd31-8ed4e686746a",
+     "title": "Backtrackin’ (20th anniversary edition)",
+     "status": "Official",
+     "date": "1989",
+     "country": "GB",
+     "release-group": {
+      "id": "9349ccb7-9cff-3946-8a8f-8e7f5884950b",
+      "title": "Backtrackin’",
+      "primary-type": "Album",
+      "secondary-types": [
+       "Compilation"
+      ]
+     }
+    },
+    {
+     "id": "72f8b03d-ccac-4442-885e-79111313a4eb",
+     "title": "Backtrackin’ (21st anniversary edition)",
+     "status": "Official",
+     "date": "1991",
+     "country": "AU",
+     "release-group": {
+      "id": "9349ccb7-9cff-3946-8a8f-8e7f5884950b",
+      "title": "Backtrackin’",
+      "primary-type": "Album",
+      "secondary-types": [
+       "Compilation"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "c2a95a8f-f4fc-4621-b44d-a51c6c272d0d",
+   "score": 100,
+   "title": "Paranoid",
+   "length": 163000,
+   "artist-credit": [
+    {
+     "name": "Black Sabbath",
+     "artist": {
+      "id": "5182c1d9-c7d2-4dad-afa0-ccfeada921a8",
+      "name": "Black Sabbath",
+      "sort-name": "Black Sabbath"
+     }
+    }
+   ]
+  }
+ ]
+}

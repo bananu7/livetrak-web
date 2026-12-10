@@ -3,8 +3,8 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    JobsOverview, MixInput, NoteInput, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
-    Song, SongDetail, SongInput, TrackListPut, UploadBatch, UploadDeclaration,
+    JobsOverview, MetadataSearch, MixInput, NoteInput, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
+    Song, SongDetail, SongInput, SongWithCoverSource, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
 export type Role = 'listener' | 'editor' | 'admin';
@@ -22,6 +22,10 @@ const RANK: Record<Role, number> = { listener: 0, editor: 1, admin: 2 };
 export function hasRole(user: Me, role: Role): boolean {
     return RANK[user.role] >= RANK[role];
 }
+
+// Bounded so a request stuck in the browser's connection queue surfaces as
+// an error the editor can show, instead of "Saving…" forever.
+const SAVE_TIMEOUT_MS = 30_000;
 
 export class ApiError extends Error {
     constructor(readonly status: number, message: string) {
@@ -107,6 +111,30 @@ export function createSong(title: string): Promise<Song> {
     return request('/api/songs', { method: 'POST', body: JSON.stringify({ title } satisfies SongInput) });
 }
 
+export function patchSong(id: number, body: Partial<SongInput>): Promise<Song> {
+    return request(`/api/songs/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+// --- song metadata (editors) ----------------------------------------------------
+
+// Candidates on MusicBrainz for a song's original recording. The backend
+// queues these (one a second), so it can take a few seconds.
+export function searchMetadata(title: string, artist: string): Promise<MetadataSearch> {
+    const query = new URLSearchParams({ title });
+    if (artist.trim() !== '')
+        query.set('artist', artist);
+    return request(`/api/metadata/search?${query}`, { signal: AbortSignal.timeout(SAVE_TIMEOUT_MS) });
+}
+
+// Has the backend look for the song's cover and cache it; 404 if there is none.
+export function fetchSongCover(id: number): Promise<SongWithCoverSource> {
+    return request(`/api/songs/${id}/cover`, { method: 'POST', signal: AbortSignal.timeout(SAVE_TIMEOUT_MS) });
+}
+
+export function deleteSongCover(id: number): Promise<void> {
+    return request(`/api/songs/${id}/cover`, { method: 'DELETE' });
+}
+
 export function createRegion(sessionId: number, body: RegionInput): Promise<SessionRegion> {
     return request(`/api/sessions/${sessionId}/regions`, { method: 'POST', body: JSON.stringify(body) });
 }
@@ -144,10 +172,6 @@ export function patchMix(id: number, body: Partial<MixInput>): Promise<SessionMi
 export function deleteMix(id: number): Promise<void> {
     return request(`/api/mixes/${id}`, { method: 'DELETE' });
 }
-
-// Bounded so a request stuck in the browser's connection queue surfaces as
-// an error the editor can show, instead of "Saving…" forever.
-const SAVE_TIMEOUT_MS = 30_000;
 
 export function saveTracks(sessionId: number, body: TrackListPut): Promise<SessionTrack[]> {
     return request(`/api/sessions/${sessionId}/tracks`, {

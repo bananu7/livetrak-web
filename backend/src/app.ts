@@ -4,6 +4,7 @@ import { type AppDeps, type AppEnv, type RouteModule, sessionMiddleware } from '
 import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edit.js';
 import { meRoutes } from './routes/me.js';
+import { metadataRoutes } from './routes/metadata.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { songRoutes } from './routes/songs.js';
 import { uploadRoutes } from './routes/uploads.js';
@@ -13,6 +14,7 @@ const routes: RouteModule[] = [
     meRoutes,
     sessionRoutes,
     songRoutes,
+    metadataRoutes,
     editRoutes,
     uploadRoutes,
     adminRoutes,

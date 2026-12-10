@@ -1,11 +1,42 @@
 // Formatting and ordering for the song list and song pages.
 
-import type { Song, SongDetail, SongNote, SongTake } from '../../backend/src/api/types';
+import type { MetadataCandidate, Song, SongDetail, SongInput, SongNote, SongTake } from '../../backend/src/api/types';
 
 // A–Z, ignoring case and accents; ties by id so the order is stable
 export function sortSongs(songs: Song[]): Song[] {
     return [...songs].sort((a, b) =>
         a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.id - b.id);
+}
+
+// "Black Sabbath · Paranoid (1970)", with whatever of it is known; null if nothing is
+export function songByline(s: { artist: string | null, release: string | null, year: number | null }): string | null {
+    const release = s.release !== null && s.year !== null ? `${s.release} (${s.year})`
+        : s.release ?? (s.year !== null ? String(s.year) : null);
+    const parts = [s.artist, release].filter((p): p is string => p !== null);
+    return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+// The players to embed for a song's links. The backend stores links in one
+// form (https://open.spotify.com/track/<id>, https://www.youtube.com/watch?v=<id>);
+// anything else gives null, so nothing but these two players is ever framed.
+export function spotifyEmbedUrl(url: string | null): string | null {
+    const m = url === null ? null : /^https:\/\/open\.spotify\.com\/(track|album)\/([A-Za-z0-9]{22})$/.exec(url);
+    return m ? `https://open.spotify.com/embed/${m[1]}/${m[2]}` : null;
+}
+
+export function youtubeEmbedUrl(url: string | null): string | null {
+    const m = url === null ? null : /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(url);
+    return m ? `https://www.youtube-nocookie.com/embed/${m[1]}` : null;
+}
+
+// What picking a MusicBrainz candidate sets on the song (the title stays ours)
+export function candidatePatch(c: MetadataCandidate): Partial<SongInput> {
+    return { artist: c.artist, release: c.release, year: c.year, mbRecordingId: c.recordingId, mbReleaseId: c.releaseId };
+}
+
+// "Black Sabbath · Axe Attack (1980)" for the pick list
+export function candidateLine(c: MetadataCandidate): string {
+    return songByline(c) ?? c.artist;
 }
 
 export function takeCountLabel(n: number): string {

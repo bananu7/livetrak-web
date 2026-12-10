@@ -31,7 +31,13 @@ export function SongList(props: SongListProps) {
         <ul className="folderList songList">
             {songs.map(s =>
                 <li onClick={() => props.pickSong(s.id)} key={s.id}>
-                    <strong>{s.title}</strong>
+                    {s.coverUrl
+                        ? <img className="songCover" src={s.coverUrl} alt="" loading="lazy" />
+                        : <span className="songCover none" />}
+                    <span className="songNames">
+                        <strong>{s.title}</strong>
+                        {s.artist && <span className="songArtist">{s.artist}</span>}
+                    </span>
                     <span className="takeCount">{takeCountLabel(s.regionCount)}</span>
                 </li>
             )}

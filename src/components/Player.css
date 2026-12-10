@@ -190,6 +190,35 @@
     box-shadow: inset 0 0 10px #222;
 }
 
+.sidePanel .screenSongRow {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.sidePanel .screenSongText {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.sidePanel .screenCover {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border: 1px solid #1d2a2a;
+    flex: none;
+}
+
+.sidePanel .screenArtist {
+    padding: 0 6px;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /* long song titles wrap to two lines on the screen */
 .sidePanel .screenSong {
     display: -webkit-box;

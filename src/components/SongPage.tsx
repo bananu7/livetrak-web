@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react'
-import type { SongDetail } from '../../backend/src/api/types'
+import type { SongDetail, SongMetadata } from '../../backend/src/api/types'
 import { ApiError, getSong } from '../api'
 import { formatBpm } from '../regions/regions'
-import { formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, takeOf } from '../songs/songs'
+import {
+    formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, songByline, spotifyEmbedUrl, takeOf, youtubeEmbedUrl,
+} from '../songs/songs'
+import { SongMetadataEditor } from './SongMetadataEditor'
 import './Songs.css'
 
 export type SongPageProps = {
     songId: number,
+    // editors can fill in the original recording, its cover and links
+    canEdit: boolean,
 }
 
-export function SongPage({ songId }: SongPageProps) {
+export function SongPage({ songId, canEdit }: SongPageProps) {
     const [song, setSong] = useState<SongDetail|null>(null);
     const [error, setError] = useState<string|null>(null);
+    const [editing, setEditing] = useState(false);
 
     useEffect(() => {
         setSong(null);
@@ -32,10 +38,44 @@ export function SongPage({ songId }: SongPageProps) {
     if (!song)
         return <span>Loading song...</span>;
 
+    // only the metadata fields: a Song from the edit API also has fields a SongDetail doesn't
+    const setMetadata = (m: SongMetadata) => setSong(s => s && {
+        ...s,
+        artist: m.artist, release: m.release, year: m.year, mbRecordingId: m.mbRecordingId, mbReleaseId: m.mbReleaseId,
+        coverUrl: m.coverUrl, spotifyUrl: m.spotifyUrl, youtubeUrl: m.youtubeUrl,
+    });
+    const byline = songByline(song);
+    const spotify = spotifyEmbedUrl(song.spotifyUrl);
+    const youtube = youtubeEmbedUrl(song.youtubeUrl);
+
     return (
         <div className="songPage">
-            <h2>{song.title}</h2>
+            <div className="songHead">
+                {song.coverUrl && <img className="songCover" src={song.coverUrl} alt={song.release ? `Cover of ${song.release}` : 'Cover'} />}
+                <div className="songHeadText">
+                    <h2>{song.title}</h2>
+                    {byline && <p className="songByline">{byline}</p>}
+                    {song.mbRecordingId &&
+                        <p className="songLinks"><a href={`https://musicbrainz.org/recording/${song.mbRecordingId}`} target="_blank" rel="noreferrer">MusicBrainz</a></p>}
+                    {canEdit && !editing && <p><button onClick={() => setEditing(true)}>Edit details</button></p>}
+                </div>
+            </div>
+            {canEdit && editing && <SongMetadataEditor song={song} onChange={setMetadata} onClose={() => setEditing(false)} />}
             {song.notes && <p className="songText">{song.notes}</p>}
+
+            {(spotify || youtube) && <>
+                <h3>Original recording</h3>
+                <div className="songEmbeds">
+                    {spotify &&
+                        <iframe className="spotify" src={spotify} title="Spotify player" loading="lazy"
+                            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                            allow="encrypted-media; clipboard-write" referrerPolicy="no-referrer" />}
+                    {youtube &&
+                        <iframe className="youtube" src={youtube} title="YouTube player" loading="lazy"
+                            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"
+                            allow="encrypted-media; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />}
+                </div>
+            </>}
 
             <h3>Takes ({song.takes.length})</h3>
             {song.takes.length === 0 ? <p className="empty">No takes yet.</p> :

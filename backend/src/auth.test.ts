@@ -18,7 +18,7 @@ describe('auth on the migrated schema', () => {
     beforeAll(async () => {
         db = await createTestDb();
         auth = createAuth(db, { secret: 'x'.repeat(32), baseURL: BASE });
-        app = createApp({ db, auth, sessionRoot: '/nonexistent/BAIT', uploadDir: '/nonexistent/uploads' });
+        app = createApp({ db, auth, sessionRoot: '/nonexistent/BAIT', uploadDir: '/nonexistent/uploads', coversDir: '/nonexistent/covers', metadata: null });
     });
     afterAll(async () => { await db.destroy(); });
 
@@ -89,7 +89,7 @@ describe('auth hardening', () => {
     beforeAll(async () => {
         db = await createTestDb();
         auth = createAuth(db, { secret: 'x'.repeat(32), baseURL: BASE });
-        app = createApp({ db, auth, sessionRoot: '/nonexistent/BAIT', uploadDir: '/nonexistent/uploads' });
+        app = createApp({ db, auth, sessionRoot: '/nonexistent/BAIT', uploadDir: '/nonexistent/uploads', coversDir: '/nonexistent/covers', metadata: null });
         await auth.api.createUser({ body: { email: 'a@example.com', password: PASSWORD, name: 'A' } });
     });
     afterAll(async () => { await db.destroy(); });

@@ -1,5 +1,7 @@
 // Environment configuration, read once at startup.
 
+import { dirname, join, resolve } from 'node:path';
+
 // What anything that talks to the database through Better Auth needs: the
 // server, and the users script.
 export type AuthConfig = {
@@ -18,6 +20,11 @@ export type Config = AuthConfig & {
     uploadDir: string,
     // apply pending migrations before serving
     migrateOnStart: boolean,
+    // cache for downloaded song covers; by default next to uploadDir, on the same volume
+    songCoversDir: string,
+    // contact (URL or email) sent in the User-Agent of requests to MusicBrainz
+    // and the cover sources; null turns metadata lookups off
+    metadataContact: string | null,
 };
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -40,11 +47,18 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+    const uploadDir = required(env, 'UPLOAD_DIR');
+    const metadataContact = env.METADATA_CONTACT?.trim() || null;
+    // it goes into an HTTP header as it is
+    if (metadataContact !== null && !/^[\x21-\x7e]{3,200}$/.test(metadataContact))
+        throw new Error('METADATA_CONTACT must be a URL or an email address (printable ASCII, no spaces)');
     return {
         ...loadAuthConfig(env),
         port: Number(env.PORT ?? 8080),
         sessionRoot: required(env, 'SESSION_ROOT'),
-        uploadDir: required(env, 'UPLOAD_DIR'),
+        uploadDir,
         migrateOnStart: env.MIGRATE_ON_START !== '0',
+        songCoversDir: env.SONG_COVERS_DIR || join(dirname(resolve(uploadDir)), '.livetrak-song-covers'),
+        metadataContact,
     };
 }

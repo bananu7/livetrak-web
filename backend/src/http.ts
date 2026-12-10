@@ -5,6 +5,7 @@ import type { Context, Hono, MiddlewareHandler } from 'hono';
 import type { Kysely } from 'kysely';
 import type { Auth } from './auth.js';
 import type { Database, Role } from './db/schema.js';
+import type { Metadata } from './metadata/client.js';
 
 export type AuthUser = Auth['$Infer']['Session']['user'];
 export type AuthSession = Auth['$Infer']['Session']['session'];
@@ -24,6 +25,11 @@ export type AppDeps = {
     sessionRoot: string,
     // where uploads are staged before they become a session folder; same file system as sessionRoot
     uploadDir: string,
+    // where downloaded song covers are cached (SONG_COVERS_DIR)
+    coversDir: string,
+    // for looking songs up on MusicBrainz and fetching covers; null when
+    // METADATA_CONTACT isn't set, and those endpoints then answer 503
+    metadata: Metadata | null,
 };
 
 export type AppType = Hono<AppEnv>;

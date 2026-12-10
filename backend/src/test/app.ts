@@ -9,6 +9,8 @@ import { createApp } from '../app.js';
 import { type Auth, createAuth } from '../auth.js';
 import type { Database, Role } from '../db/schema.js';
 import type { AppDeps } from '../http.js';
+import { createMetadata } from '../metadata/client.js';
+import type { FetchFn } from '../metadata/outbound.js';
 import { createTestDb } from './db.js';
 
 export const TEST_BASE_URL = 'http://localhost:8080';
@@ -30,7 +32,12 @@ export type TestApp = {
 
 // Rate limiting is off by default: the cookie helper signs in once per role,
 // and every request comes from the same (fallback) client IP.
-export async function createTestApp(opts: { sessionRoot?: string, rateLimit?: boolean } = {}): Promise<TestApp> {
+export async function createTestApp(opts: {
+    sessionRoot?: string,
+    rateLimit?: boolean,
+    // stands in for MusicBrainz and the cover sources; without it metadata is "not configured"
+    metadataFetch?: FetchFn,
+} = {}): Promise<TestApp> {
     const db = await createTestDb();
     const auth = createAuth(db, { secret: 'x'.repeat(32), baseURL: TEST_BASE_URL, rateLimit: opts.rateLimit ?? false });
     const dir = await mkdtemp(join(tmpdir(), 'livetrak-test-'));
@@ -39,6 +46,10 @@ export async function createTestApp(opts: { sessionRoot?: string, rateLimit?: bo
         auth,
         sessionRoot: opts.sessionRoot ?? join(dir, 'BAIT'),
         uploadDir: join(dir, '.uploads'),
+        coversDir: join(dir, '.covers'),
+        metadata: opts.metadataFetch
+            ? createMetadata({ contact: 'https://example.com/contact', fetch: opts.metadataFetch, minIntervalMs: 0 })
+            : null,
     };
     const app = createApp(deps);
 
