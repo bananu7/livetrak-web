@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import type { ApiError, SongDetail, SongNote, SongTake } from '../api/types.js';
 import { SONG_METADATA_COLUMNS, songMetadata } from '../db/songs.js';
 import { regionBpm } from '../analysis/beats.js';
+import { songLengths, takeType } from '../analysis/takeType.js';
 import { requireRole, type RouteModule } from '../http.js';
 import { parseId } from './input.js';
 
@@ -31,11 +32,14 @@ export const songRoutes: RouteModule = (app, { db }) => {
         const [takes, notes] = await Promise.all([
             db.selectFrom('regions as r')
                 .innerJoin('sessions as s', 's.id', 'r.sessionId')
+                .leftJoin(songLengths('lengths'), 'lengths.songId', 'r.songId')
                 .select([
+                    'lengths.typicalSeconds',
                     'r.id as regionId', 'r.sessionId', 's.folder as sessionFolder', 's.title as sessionTitle',
                     's.recordedAt', 'r.startSeconds', 'r.endSeconds', 'r.source', 'r.confirmedAt',
                 ])
                 .select(regionBpm('r').as('bpm'))
+                .select(takeType('r', 'lengths').as('takeType'))
                 .where('r.songId', '=', id)
                 // a rejected region can't hold a song label (check constraint); said here too
                 .where('r.rejectedAt', 'is', null)
@@ -90,8 +94,11 @@ export const songRoutes: RouteModule = (app, { db }) => {
             title: song.title,
             notes: song.notes,
             ...songMetadata(song),
-            takes: takes.map(({ confirmedAt, ...t }): SongTake => ({
+            typicalSeconds: takes[0]?.typicalSeconds ?? null,
+            takes: takes.map(({ confirmedAt, typicalSeconds: _, ...t }): SongTake => ({
                 ...t, recordedAt: iso(t.recordedAt), bpm: t.bpm ?? null, confirmed: confirmedAt !== null,
+                // every take has a song, so the type is never null here
+                takeType: t.takeType ?? 'full',
             })),
             sessionNotes,
         };

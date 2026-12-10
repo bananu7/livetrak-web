@@ -2,6 +2,7 @@ import { memo } from 'react';
 import type { SessionRegion } from '../../backend/src/api/types';
 import { formatProjectTime } from '../zoom/formatProjectTime';
 import { formatBpm, isUnreviewed, regionLabel } from '../regions/regions';
+import { takeTypeLabel } from '../songs/songs';
 import { TimelineView, clamp, viewFraction } from './timelineMath';
 
 export type RegionLaneProps = {
@@ -32,6 +33,7 @@ export const RegionLane = memo(function RegionLane(props: RegionLaneProps) {
                     label,
                     `${formatProjectTime(r.startSeconds)} – ${formatProjectTime(r.endSeconds)}`,
                     bpm,
+                    takeTypeLabel(r.takeType),
                     isUnreviewed(r) ? 'detected automatically, not reviewed' : null,
                 ].filter(Boolean).join('\n');
                 return (

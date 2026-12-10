@@ -2,6 +2,7 @@ import { KeyboardEvent, useState } from 'react';
 import type { RejectedRegion, SessionMix, SessionNote, SessionRegion } from '../../backend/src/api/types';
 import { formatProjectTime } from '../zoom/formatProjectTime';
 import { isUnreviewed, regionLabel } from '../regions/regions';
+import { takeTypeHint, takeTypeLabel } from '../songs/songs';
 import { NoteTarget, notesList, shortDate } from '../player/playerState';
 import './SessionBrowser.css';
 
@@ -98,6 +99,8 @@ function SongsTab(props: TabProps) {
                             {regionLabel(r)}{r.songTitle !== null && isUnreviewed(r) ? '?' : ''}
                         </span>
                         <span className="meta">
+                            {takeTypeLabel(r.takeType) &&
+                                <span className="takeType" title={takeTypeHint(r.takeType) ?? undefined}>{takeTypeLabel(r.takeType)}</span>}
                             {isUnreviewed(r) && <span className="unreviewedDot" title="Not reviewed" />}
                             {props.mixesByRegion.has(r.id) && <span className="hasMix">mix</span>}
                             {r.bpm !== null && r.bpm > 0 && Math.round(r.bpm)}

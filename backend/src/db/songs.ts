@@ -2,6 +2,7 @@
 // write them.
 
 import type { Kysely } from 'kysely';
+import { songLengths, takeType } from '../analysis/takeType.js';
 import type { Song, SongMetadata } from '../api/types.js';
 import { coverPath } from '../metadata/covers.js';
 import type { Database } from './schema.js';
@@ -11,14 +12,21 @@ export const SONG_METADATA_COLUMNS = [
     'songs.coverFile', 'songs.spotifyUrl', 'songs.youtubeUrl',
 ] as const;
 
-// every song with how many regions are labelled with it
+// every song with how many regions are labelled with it, in all and by take type
 export function songQuery(db: Kysely<Database>) {
     return db.selectFrom('songs')
         // a rejected region can't hold a song label (check constraint); said here too
         .leftJoin('regions', join => join.onRef('regions.songId', '=', 'songs.id').on('regions.rejectedAt', 'is', null))
         .select(['songs.id', 'songs.title', 'songs.notes', ...SONG_METADATA_COLUMNS])
-        .select(eb => eb.fn.count<string>('regions.id').as('regionCount'))
-        .groupBy('songs.id');
+        .leftJoin(songLengths('lengths'), 'lengths.songId', 'songs.id')
+        .select(eb => [
+            eb.fn.count<string>('regions.id').as('regionCount'),
+            // by take type (analysis/takeType.ts)
+            eb.fn.count<string>('regions.id').filterWhere(takeType('regions', 'lengths'), '=', 'full').as('fullTakes'),
+            eb.fn.count<string>('regions.id').filterWhere(takeType('regions', 'lengths'), '=', 'partial').as('partialTakes'),
+            eb.fn.count<string>('regions.id').filterWhere(takeType('regions', 'lengths'), '=', 'false-start').as('falseStarts'),
+        ])
+        .groupBy(['songs.id', 'lengths.typicalSeconds']);
 }
 
 type MetadataRow = {
@@ -53,10 +61,19 @@ export function songMetadata(r: MetadataRow): SongMetadata {
     };
 }
 
-type SongRow = MetadataRow & { title: string, notes: string | null, regionCount: string | number };
+type Count = string | number;
+type SongRow = MetadataRow & {
+    title: string, notes: string | null,
+    regionCount: Count, fullTakes: Count, partialTakes: Count, falseStarts: Count,
+};
 
 export function toSong(r: SongRow): Song {
-    return { id: r.id, title: r.title, notes: r.notes, regionCount: Number(r.regionCount), ...songMetadata(r) };
+    return {
+        id: r.id, title: r.title, notes: r.notes,
+        regionCount: Number(r.regionCount),
+        fullTakes: Number(r.fullTakes), partialTakes: Number(r.partialTakes), falseStarts: Number(r.falseStarts),
+        ...songMetadata(r),
+    };
 }
 
 export async function getSong(db: Kysely<Database>, id: number): Promise<Song | null> {

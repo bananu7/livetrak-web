@@ -119,6 +119,16 @@
     font-weight: 600;
 }
 
+/* partial take / false start */
+.sessionBrowser .takeType {
+    padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 3px;
+    font-size: 0.85em;
+    opacity: 0.8;
+    white-space: nowrap;
+}
+
 .sessionBrowser .unreviewedDot {
     width: 8px;
     height: 8px;

@@ -84,8 +84,11 @@ describe('song read API', () => {
         expect(body!.takes[0]).toEqual({
             regionId: takeNew, sessionId: newer, sessionFolder: '261206_104345', sessionTitle: 'Friday',
             recordedAt: '2026-12-06T09:43:45.000Z', startSeconds: 100, endSeconds: 300, bpm: 121.5,
-            source: 'manual', confirmed: true,
+            source: 'manual', confirmed: true, takeType: 'full',
         });
+        // one confirmed take is too few to go by: all four set the typical length
+        expect(body!.typicalSeconds).toBe(200);
+        expect(body!.takes.map(tk => tk.takeType)).toEqual(['full', 'full', 'full', 'false-start']);
         expect(body!.takes[1]).toMatchObject({ bpm: null, source: 'auto', confirmed: false });
         // read off its session's beat map
         expect(body!.takes[2]).toMatchObject({ regionId: takeOld, bpm: 90 });
@@ -126,7 +129,7 @@ describe('song read API', () => {
         expect(z.takes.map(tk => tk.regionId)).toEqual([zebraTake]);
         expect(z.sessionNotes.map(n => n.body)).toEqual(['loose, at end', 'zebra']);
         expect((await get(empty)).body).toEqual({
-            id: empty, title: 'Nothing yet', notes: null, takes: [], sessionNotes: [],
+            id: empty, title: 'Nothing yet', notes: null, typicalSeconds: null, takes: [], sessionNotes: [],
             artist: null, release: null, year: null, mbRecordingId: null, mbReleaseId: null,
             coverUrl: null, spotifyUrl: null, youtubeUrl: null,
         });

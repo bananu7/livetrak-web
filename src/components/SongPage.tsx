@@ -3,7 +3,8 @@ import type { SongDetail, SongMetadata } from '../../backend/src/api/types'
 import { ApiError, type Me, getSong, hasRole } from '../api'
 import { formatBpm } from '../regions/regions'
 import {
-    formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, songByline, spotifyEmbedUrl, takeOf, youtubeEmbedUrl,
+    countTakes, formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, shortTakesLabel, songByline,
+    spotifyEmbedUrl, takeOf, takeTypeHint, takeTypeLabel, visibleTakes, youtubeEmbedUrl,
 } from '../songs/songs'
 import { SongAttachments } from './SongAttachments'
 import { SongMetadataEditor } from './SongMetadataEditor'
@@ -20,10 +21,13 @@ export function SongPage({ songId, me }: SongPageProps) {
     const [song, setSong] = useState<SongDetail|null>(null);
     const [error, setError] = useState<string|null>(null);
     const [editing, setEditing] = useState(false);
+    // partial takes and false starts are listed only on request
+    const [showShort, setShowShort] = useState(false);
 
     useEffect(() => {
         setSong(null);
         setError(null);
+        setShowShort(false);
         getSong(songId)
             .then(setSong)
             .catch(e => setError(e instanceof ApiError && e.status === 404 ? 'no such song'
@@ -49,6 +53,8 @@ export function SongPage({ songId, me }: SongPageProps) {
     const byline = songByline(song);
     const spotify = spotifyEmbedUrl(song.spotifyUrl);
     const youtube = youtubeEmbedUrl(song.youtubeUrl);
+    const counts = countTakes(song.takes);
+    const shortTakes = shortTakesLabel(counts);
 
     return (
         <div className="songPage">
@@ -81,21 +87,33 @@ export function SongPage({ songId, me }: SongPageProps) {
 
             <SongAttachments songId={song.id} me={me} />
 
-            <h3>Takes ({song.takes.length})</h3>
+            <h3>Takes ({counts.fullTakes})</h3>
+            {shortTakes &&
+                <p className="takeFilter">
+                    <label>
+                        <input type="checkbox" checked={showShort} onChange={e => setShowShort(e.target.checked)} />
+                        {' '}also show {shortTakes}
+                    </label>
+                    {song.typicalSeconds !== null && <> (a take usually runs {formatLength(0, song.typicalSeconds)})</>}
+                </p>}
             {song.takes.length === 0 ? <p className="empty">No takes yet.</p> :
                 <table>
                     <thead>
                         <tr><th>date</th><th>session</th><th>time</th><th>length</th><th>tempo</th><th></th></tr>
                     </thead>
                     <tbody>
-                        {song.takes.map(t =>
+                        {visibleTakes(song.takes, showShort).map(t =>
                             <tr key={t.regionId}>
                                 <td>{formatDay(t.recordedAt) ?? '–'}</td>
                                 <td><a href={sessionHref(t.sessionId, t.startSeconds)} title={`${t.sessionFolder}: play this take`}>{sessionName(t)}</a></td>
                                 <td>{formatRange(t.startSeconds, t.endSeconds)}</td>
                                 <td>{formatLength(t.startSeconds, t.endSeconds)}</td>
                                 <td>{formatBpm(t.bpm) ?? '–'}</td>
-                                <td>{!t.confirmed && <span className="unconfirmed" title="the analysis worker's guess; nobody has confirmed it">unconfirmed</span>}</td>
+                                <td>
+                                    {takeTypeLabel(t.takeType) &&
+                                        <span className="takeType" title={takeTypeHint(t.takeType) ?? undefined}>{takeTypeLabel(t.takeType)}</span>}
+                                    {!t.confirmed && <span className="unconfirmed" title="the analysis worker's guess; nobody has confirmed it">unconfirmed</span>}
+                                </td>
                             </tr>
                         )}
                     </tbody>

@@ -8,7 +8,7 @@ import {
 function region(id: number, startSeconds: number, endSeconds: number, extra: Partial<SessionRegion> = {}): SessionRegion {
     return {
         id, startSeconds, endSeconds, songId: null, songTitle: null, source: 'auto',
-        confidence: null, confirmedBy: null, confirmedAt: null, bpm: null, ...extra,
+        confidence: null, confirmedBy: null, confirmedAt: null, bpm: null, takeType: null, ...extra,
     };
 }
 

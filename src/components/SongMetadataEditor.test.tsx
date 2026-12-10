@@ -8,7 +8,7 @@ const song: SongDetail = {
     artist: 'Black Sabbath', release: 'Paranoid', year: 1970,
     mbRecordingId: null, mbReleaseId: null,
     coverUrl: '/api/songs/3/cover?v=abc', spotifyUrl: null, youtubeUrl: 'https://www.youtube.com/watch?v=0qanF-91aJo',
-    takes: [], sessionNotes: [],
+    typicalSeconds: null, takes: [], sessionNotes: [],
 };
 
 describe('SongMetadataEditor', () => {

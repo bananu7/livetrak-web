@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MetadataCandidate, Song, SongDetail, SongMetadata, SongNote, SongTake } from '../../backend/src/api/types';
 import {
     candidateLine, candidatePatch, formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, songByline,
-    sortSongs, spotifyEmbedUrl, takeCountLabel, takeOf, youtubeEmbedUrl,
+    countTakes, shortTakesLabel, sortSongs, spotifyEmbedUrl, takeCountLabel, takeOf, takeTypeHint, takeTypeLabel, visibleTakes, youtubeEmbedUrl,
 } from './songs';
 
 const NO_METADATA: SongMetadata = {
@@ -10,12 +10,13 @@ const NO_METADATA: SongMetadata = {
     coverUrl: null, spotifyUrl: null, youtubeUrl: null,
 };
 
-const song = (id: number, title: string, regionCount = 0): Song => ({ id, title, notes: null, regionCount, ...NO_METADATA });
+const song = (id: number, title: string, regionCount = 0): Song =>
+    ({ id, title, notes: null, regionCount, fullTakes: regionCount, partialTakes: 0, falseStarts: 0, ...NO_METADATA });
 
 function take(regionId: number, extra: Partial<SongTake> = {}): SongTake {
     return {
         regionId, sessionId: 1, sessionFolder: '261206_104345', sessionTitle: null, recordedAt: null,
-        startSeconds: 0, endSeconds: 60, bpm: null, source: 'auto', confirmed: false, ...extra,
+        startSeconds: 0, endSeconds: 60, bpm: null, source: 'auto', confirmed: false, takeType: 'full', ...extra,
     };
 }
 
@@ -38,6 +39,34 @@ describe('songs', () => {
         expect(takeCountLabel(12)).toBe('12 takes');
     });
 
+    it('badges only the takes that are not full', () => {
+        expect(takeTypeLabel('full')).toBeNull();
+        expect(takeTypeLabel(null)).toBeNull();     // a region without a song
+        expect(takeTypeLabel('partial')).toBe('partial');
+        expect(takeTypeLabel('false-start')).toBe('false start');
+        expect(takeTypeHint('full')).toBeNull();
+        expect(takeTypeHint(null)).toBeNull();
+        expect(takeTypeHint('partial')).toMatch(/half/);
+        expect(takeTypeHint('false-start')).toMatch(/30 seconds/);
+    });
+
+    it('lists full takes unless asked for the short ones too', () => {
+        const takes = [take(1), take(2, { takeType: 'false-start' }), take(3, { takeType: 'partial' }), take(4), take(5, { takeType: 'false-start' })];
+        expect(visibleTakes(takes, false).map(t => t.regionId)).toEqual([1, 4]);
+        expect(visibleTakes(takes, true)).toEqual(takes);
+        expect(countTakes(takes)).toEqual({ fullTakes: 2, partialTakes: 1, falseStarts: 2 });
+        expect(countTakes([])).toEqual({ fullTakes: 0, partialTakes: 0, falseStarts: 0 });
+    });
+
+    it('sums up the takes that are not full', () => {
+        expect(shortTakesLabel({ partialTakes: 0, falseStarts: 0 })).toBeNull();
+        expect(shortTakesLabel({ partialTakes: 2, falseStarts: 0 })).toBe('2 partial');
+        expect(shortTakesLabel({ partialTakes: 0, falseStarts: 1 })).toBe('1 false start');
+        expect(shortTakesLabel({ partialTakes: 1, falseStarts: 3 })).toBe('1 partial, 3 false starts');
+        // a Song from the list has the same counts
+        expect(shortTakesLabel({ ...song(1, 'Alpha', 4), partialTakes: 1 })).toBe('1 partial');
+    });
+
     it('formats times', () => {
         expect(formatClock(0)).toBe('0:00');
         expect(formatClock(65.9)).toBe('1:05');
@@ -57,7 +86,7 @@ describe('songs', () => {
     it('names sessions and finds takes', () => {
         expect(sessionName(take(1))).toBe('261206_104345');
         expect(sessionName(take(1, { sessionTitle: 'Friday' }))).toBe('Friday');
-        const detail: SongDetail = { ...NO_METADATA, id: 1, title: 'A', notes: null, takes: [take(1), take(2, { startSeconds: 90 })], sessionNotes: [] };
+        const detail: SongDetail = { ...NO_METADATA, id: 1, title: 'A', notes: null, typicalSeconds: 60, takes: [take(1), take(2, { startSeconds: 90 })], sessionNotes: [] };
         expect(takeOf(detail, note(1, 2))?.startSeconds).toBe(90);
         expect(takeOf(detail, note(1, 3))).toBeUndefined();
         expect(sessionHref(12)).toBe('#/session/12');

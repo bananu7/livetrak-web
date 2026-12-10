@@ -1,6 +1,6 @@
 // Formatting and ordering for the song list and song pages.
 
-import type { MetadataCandidate, Song, SongDetail, SongInput, SongNote, SongTake } from '../../backend/src/api/types';
+import type { MetadataCandidate, Song, SongDetail, SongInput, SongNote, SongTake, TakeType } from '../../backend/src/api/types';
 
 // A–Z, ignoring case and accents; ties by id so the order is stable
 export function sortSongs(songs: Song[]): Song[] {
@@ -41,6 +41,39 @@ export function candidateLine(c: MetadataCandidate): string {
 
 export function takeCountLabel(n: number): string {
     return n === 0 ? 'no takes' : n === 1 ? '1 take' : `${n} takes`;
+}
+
+// The badge for a take that isn't a full one; null for a full take and for a
+// region without a song, which get no badge
+export function takeTypeLabel(type: TakeType | null): string | null {
+    return type === 'partial' ? 'partial' : type === 'false-start' ? 'false start' : null;
+}
+
+// What the badge means, for its tooltip
+export function takeTypeHint(type: TakeType | null): string | null {
+    return type === 'partial' ? 'under half the usual length of this song'
+        : type === 'false-start' ? 'under half the usual length of this song, and under 30 seconds'
+        : null;
+}
+
+// "2 partial, 1 false start" for the takes that aren't full; null if all are
+export function shortTakesLabel(counts: { partialTakes: number, falseStarts: number }): string | null {
+    const parts = [
+        counts.partialTakes > 0 ? `${counts.partialTakes} partial` : null,
+        counts.falseStarts > 0 ? `${counts.falseStarts} false ${counts.falseStarts === 1 ? 'start' : 'starts'}` : null,
+    ].filter((p): p is string => p !== null);
+    return parts.length > 0 ? parts.join(', ') : null;
+}
+
+// How many of a song's takes are of each type
+export function countTakes(takes: SongTake[]): { fullTakes: number, partialTakes: number, falseStarts: number } {
+    const count = (type: TakeType) => takes.filter(t => t.takeType === type).length;
+    return { fullTakes: count('full'), partialTakes: count('partial'), falseStarts: count('false-start') };
+}
+
+// The takes the song page lists: the full ones, or all of them
+export function visibleTakes(takes: SongTake[], includeShort: boolean): SongTake[] {
+    return includeShort ? takes : takes.filter(t => t.takeType === 'full');
 }
 
 // "2026-12-06" in the browser's time zone; null if undated
