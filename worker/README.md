@@ -112,7 +112,9 @@ A golden session starts from nothing in the harness: the pipeline proposes as it
    .venv/bin/python -m livetrak_worker.evaluate --compare eval-results/baseline.json eval-results/try.json
    ```
 
-   `--compare` prints which parameters and pipeline versions differ, then every total metric before, after and the difference, and a line per session.
+   `--compare` prints which parameters and pipeline versions differ, then every total metric before, after and the difference, the golden regions by source, and a line per session.
+
+   The table by source is there because the truth is biased: an `auto` golden region is a proposal a person kept, usually with the bounds the pipeline gave it at the time, so it agrees with the pipeline by construction. A `manual` one was drawn or cut by hand. A change that only moves the numbers of the `auto` regions may be worse or just different.
 
 Without `--truth`, the truth is read from `DATABASE_URL` on each run (still read only), and `--session-root` defaults to `SESSION_ROOT`.
 
@@ -152,6 +154,33 @@ for gap in (4, 6, 8, 10):
 ```
 
 `run(sessions, params, *, session_root, cache, training, identifier, full) -> Results`: `results.total` and `results.sessions[i].metrics` have the layout of the results file (`results.to_json()`); `results.sessions[i].golden` / `.predicted` say what each region was counted as. The harness calls `jobs.segment_tracks`, the same function the job's step 2 calls, so it can't drift from production.
+
+### Parameter search
+
+`python -m livetrak_worker.tune` tries sets of `segment.Params` overrides through `evaluate.run` over the feature cache and reports the best ones. It reads the truth file and the cache only, and applies nothing. Run it again when more golden sessions arrive:
+
+```sh
+.venv/bin/python -m livetrak_worker.tune --truth truth.json --session-root ~/livetrak-sessions \
+    --grid merge_gap_seconds=4:10:1 --grid min_span_seconds=45,50,55 --out eval-results/search.json
+```
+
+- **Candidates.** `--grid KEY=V1,V2,...` or `KEY=LO:HI:STEP` (inclusive), repeatable: every combination is tried. `--random N` tries N combinations drawn from the grid instead (`--seed`), for a grid over many parameters. `--param KEY=VALUE` moves the starting point. A candidate costs a few milliseconds per session.
+- **Objective.** A candidate that misses a golden region in any session is out: a missed song isn't found at all, while an extra proposal is one click to delete. The rest are ranked by region F, then boundary F within 10 s, then by how few parameters they change, so a tie keeps the defaults.
+- **Leave one session out.** For each session, the best candidate over the *other* sessions is scored on that session. The `TOTAL held out` rows add those up, next to the baseline. That is the number to believe: the best candidate over all sessions is the most overfitted one there is. If the held-out total is no better than the baseline, or it misses a song, keep the defaults.
+- **`IoU>=0.8`.** The report also counts the golden regions that have a proposal with IoU 0.8 or better. It isn't part of the objective; it is the check on it (see below).
+
+Before changing a default, look at what the winner does to each region (two harness runs with `--out`, then `--compare`), because the numbers alone mislead in three ways:
+
+- Region F counts a song as matched from IoU 0.5. A song cut in two is "split" when the cut is in the middle, and "matched" plus a fragment when one piece is a little longer. A candidate can gain F by moving such a cut without finding one more song; the `IoU>=0.8` count doesn't move when it does.
+- Boundary scores favour whatever parameters produced the `auto` golden regions (see the table by source of `--compare`).
+- A parameter picked on a few sessions sits just past the nearest counter-example in *those* sessions: `min_span_seconds` picked on two sessions whose shortest song is 82 s drops a 57 s song in the third.
+
+The first search (three golden sessions, 61 songs; December 2026; 10,632 candidates over the 13 parameters of steps 1 to 5) kept every default:
+
+- The best candidate over all three sessions had region F 0.90 against 0.79. Chosen on two sessions and scored on the third, the same search (5000 random candidates, run twice) gave 0.80 and 0.86, missed a song both times, and lost boundary F within 10 s (0.72 against 0.78).
+- No search found more songs well on the sessions left out. The defaults have a proposal at IoU 0.8 or better for 51 of the 61; the parameters chosen in the folds had one for 42 to 51.
+- What the parameters can't fix: two pairs of songs with under 8 s of quiet between them (or none, only the drums pausing) come out glued, and songs with a drum break of 14 s or more inside a span over 7 minutes come out split. In these sessions the shortest pauses between songs are shorter than the longest stops inside songs: 5 s against 7.5 s in the combined level, 8.5 s against 60 s on the drums. So no gap length separates them.
+- The extra proposals are mostly real playing that isn't a song. Raising `min_span_seconds` removes the short ones and, past 57 s, a song.
 
 ### What is measured
 
@@ -218,7 +247,8 @@ The tests need ffmpeg but no database; the pipeline tests use an in-memory `Fake
 - `test_tempo.py`: chunk planning for the beat map, and joining chunks and stretches.
 - `test_pipeline.py`: a synthetic three-track session, encoded to m4a, through the whole job, including re-runs alongside manual, confirmed and rejected regions, and the beat map giving each song (and each half of a split) its tempo.
 - `test_main.py`: job outcome → complete, fail or release.
-- `test_evaluate.py`: the evaluation harness: every metric count on hand-built regions, the truth file round trip, the database loader issuing only SELECTs (against a fake connection), the recording store, feature cache hits and invalidation, whole runs and the command line on synthetic envelopes, and one run on the encoded session of `test_pipeline.py` (segmentation step and whole job giving the same regions).
+- `test_evaluate.py`: the evaluation harness: every metric count on hand-built regions, the truth file round trip, the database loader issuing only SELECTs (against a fake connection), the recording store, feature cache hits and invalidation, whole runs, the command line and the comparison by region source on synthetic envelopes, and one run on the encoded session of `test_pipeline.py` (segmentation step and whole job giving the same regions).
+- `test_tune.py`: the parameter search on synthetic envelopes: grid and random candidates, a missed song ruling a candidate out, ties keeping the baseline, leave-one-session-out choosing per fold and showing a choice that fails on the session left out, and the command line.
 
 ## Not done yet (extension points)
 

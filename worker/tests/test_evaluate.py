@@ -582,6 +582,9 @@ def test_cli_run_and_compare(fake_audio: SimpleNamespace, tmp_path: Path, capsys
     assert lines["regions.missed"] == ["0", "1", "+1"]
     assert lines["regions.golden"] == ["2", "2"]                      # unchanged: no delta
     assert lines[FOLDER][:3] == ["1.000", "0.667", "-0.333"]          # the per-session line
+    # by source: the song that went missing is the kept proposal, not the hand-drawn region
+    assert lines["auto.matched"] == ["1", "0", "-1"] and lines["auto.missed"] == ["0", "1", "+1"]
+    assert lines["manual.matched"] == ["1", "1"] and lines["manual.golden"] == ["1", "1"]
 
     # sessions that aren't golden, an unknown identifier, no session folder
     with pytest.raises(SystemExit, match="not golden sessions in the truth: 261213_101010"):
@@ -604,6 +607,25 @@ def test_cli_without_golden_sessions(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert ev.main(["--truth", str(truth), "--session-root", str(tmp_path)]) == 2
     assert "no golden sessions" in capsys.readouterr().err
     assert not (tmp_path / "eval-results").exists()
+
+
+def test_by_source(fake_audio: SimpleNamespace) -> None:
+    fake_audio.add(FOLDER, [(20, 85), (107, 175)])
+    results = ev.run([truth_session()], session_root=fake_audio.root).to_json()
+    assert [g["source"] for g in results["sessions"][0]["golden"]] == ["auto", "manual"]
+    found = ev.by_source(results)
+    assert list(found) == ["auto", "manual"]
+    assert found["manual"] == {"golden": 1, "matched": 1, "split": 0, "glued": 0, "missed": 0,
+                               "mean_start_error": pytest.approx(2, abs=1), "mean_end_error": pytest.approx(0, abs=1)}
+    assert found["auto"]["mean_start_error"] == pytest.approx(0, abs=1)
+
+    # a file from before the source was recorded: nothing to say, and compare leaves the table out
+    old = json.loads(json.dumps(results))
+    for g in old["sessions"][0]["golden"]:
+        del g["source"]
+    assert ev.by_source(old) == {}
+    assert "golden by source" not in ev.compare(old, results)
+    assert "golden by source" in ev.compare(results, results)
 
 
 def test_compare_says_when_sessions_differ() -> None:
