@@ -49,7 +49,9 @@ export function TrackListEditor(props: TrackListEditorProps) {
             });
             props.onSaved(saved);
         } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
+            setError(e instanceof DOMException && e.name === 'TimeoutError'
+                ? 'the server took too long to answer, try again'
+                : e instanceof Error ? e.message : String(e));
             setSaving(false);
         }
     };
