@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import type { SessionRegion, Song } from '../../backend/src/api/types';
-import { createRegion, createSong, deleteRegion, patchRegion, rejectRegion } from '../api';
+import { ApiError, createRegion, deleteRegion, patchRegion, rejectRegion } from '../api';
 import { formatProjectTime } from '../zoom/formatProjectTime';
+import { labelRegion } from '../regions/labelRegion';
 import { canSplit, deletePrompt, findSong, isUnreviewed, nextRegion, regionLabel, rejectPrompt } from '../regions/regions';
 import type { Bounds } from '../player/playerState';
 import './SongBar.css';
@@ -36,12 +37,17 @@ export function SongBar(props: SongBarProps) {
     const [title, setTitle] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // a split whose first half was saved and whose second wasn't, to finish on a retry
+    const [halfSplit, setHalfSplit] = useState<{ regionId: number, at: number, endSeconds: number } | null>(null);
 
     useEffect(() => {
         setTitle(r.songTitle ?? '');
         setError(null);
     }, [r.id, r.songTitle]);
 
+    // A failed action leaves the bar as it was (the typed title included) with
+    // the error under it, and the same button tries again. So every action
+    // below has to be safe to repeat after failing half way.
     const run = async (action: () => Promise<void>) => {
         setBusy(true);
         setError(null);
@@ -56,30 +62,40 @@ export function SongBar(props: SongBarProps) {
 
     const saveLabel = (e: FormEvent) => {
         e.preventDefault();
-        run(async () => {
-            const wanted = title.trim();
-            let songId: number | null = null;
-            if (wanted !== '') {
-                let song = findSong(props.songs, wanted);
-                if (!song) {
-                    song = await createSong(wanted);
-                    props.onSongCreated(song);
-                }
-                songId = song.id;
-            }
-            props.onRegionSaved(await patchRegion(r.id, { songId }));
-        });
+        run(async () => props.onRegionSaved(await labelRegion({
+            regionId: r.id, title, songs: props.songs, onSongCreated: props.onSongCreated,
+        })));
+    };
+
+    // "Gone already" counts as done: a delete that timed out here may have
+    // happened on the server, and the retry then finds nothing.
+    const unlessGone = async (action: Promise<void>) => {
+        try {
+            await action;
+        } catch (e) {
+            if (!(e instanceof ApiError && e.status === 404))
+                throw e;
+        }
     };
 
     const confirm = () => run(async () => props.onRegionSaved(await patchRegion(r.id, { confirm: true })));
 
     // Two songs detected as one: end this one at the playhead and start a new,
     // unlabelled one there that runs to the old end.
+    // If the second request fails, this region already ends at the playhead:
+    // the retry only adds the missing half, up to the end remembered here
+    // (unless the region's end was moved since).
+    const pendingSplit = halfSplit?.regionId === r.id && halfSplit.at === r.endSeconds ? halfSplit : null;
     const split = () => {
-        const at = Math.round(props.projectTime * 10) / 10;
+        const at = pendingSplit?.at ?? Math.round(props.projectTime * 10) / 10;
+        const endSeconds = pendingSplit?.endSeconds ?? r.endSeconds;
         run(async () => {
-            props.onRegionSaved(await patchRegion(r.id, { endSeconds: at }));
-            const second = await createRegion(props.sessionId, { startSeconds: at, endSeconds: r.endSeconds });
+            if (!pendingSplit) {
+                props.onRegionSaved(await patchRegion(r.id, { endSeconds: at }));
+                setHalfSplit({ regionId: r.id, at, endSeconds });
+            }
+            const second = await createRegion(props.sessionId, { startSeconds: at, endSeconds });
+            setHalfSplit(null);
             props.onRegionSaved(second);
             props.onSelect(second.id);
         });
@@ -97,7 +113,7 @@ export function SongBar(props: SongBarProps) {
                 endSeconds: Math.max(r.endSeconds, next.endSeconds),
                 ...(songId !== r.songId ? { songId } : {}),
             }));
-            await deleteRegion(next.id);
+            await unlessGone(deleteRegion(next.id));
             props.onRegionDeleted(next.id);
             props.onSelect(r.id);
         });
@@ -110,7 +126,7 @@ export function SongBar(props: SongBarProps) {
         if (!window.confirm(rejectPrompt(r, formatProjectTime(r.startSeconds))))
             return;
         run(async () => {
-            await rejectRegion(r.id);
+            await unlessGone(rejectRegion(r.id));
             props.onRegionRejected(r);
         });
     };
@@ -119,7 +135,7 @@ export function SongBar(props: SongBarProps) {
         if (!window.confirm(deletePrompt(r, formatProjectTime(r.startSeconds))))
             return;
         run(async () => {
-            await deleteRegion(r.id);
+            await unlessGone(deleteRegion(r.id));
             props.onRegionDeleted(r.id);
         });
     };
@@ -151,7 +167,9 @@ export function SongBar(props: SongBarProps) {
                     </form>
                     {times}
                     <span className="spacer" />
-                    <button className="btn" disabled={busy || !canSplit(r, props.projectTime)} onClick={split}>Split at playhead</button>
+                    <button className="btn" disabled={busy || !(pendingSplit || canSplit(r, props.projectTime))} onClick={split}>
+                        {pendingSplit ? 'Finish the split' : 'Split at playhead'}
+                    </button>
                     <button className="btn" disabled={busy || !next} onClick={merge}>Merge with next</button>
                     <button className="btn" disabled={busy} onClick={reject}
                         title="A jam, noodling, talking or tuning: hide it and don't suggest it again">Not a song</button>

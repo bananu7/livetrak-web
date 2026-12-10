@@ -23,9 +23,16 @@ export function hasRole(user: Me, role: Role): boolean {
     return RANK[user.role] >= RANK[role];
 }
 
-// Bounded so a request stuck in the browser's connection queue surfaces as
-// an error the editor can show, instead of "Saving…" forever.
+// Every write is bounded, so a request stuck in the browser's connection queue
+// (or on a dead connection) surfaces as an error the page can show, instead of
+// a button that stays busy forever. The writes are small JSON, so 15 s is
+// already far more than a healthy one takes.
+export const WRITE_TIMEOUT_MS = 15_000;
+// for the calls that wait on something slower than the database (MusicBrainz,
+// a cover download) or carry more (the whole track list)
 const SAVE_TIMEOUT_MS = 30_000;
+// a write that took this long is reported in the console, see reportSlow
+export const SLOW_REQUEST_MS = 2_000;
 
 export class ApiError extends Error {
     constructor(readonly status: number, message: string) {
@@ -33,29 +40,111 @@ export class ApiError extends Error {
     }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+// The request was given up on after `timeoutMs`. Whether the server got it,
+// and did what it asked, is unknown.
+export class ApiTimeoutError extends ApiError {
+    constructor(readonly timeoutMs: number) {
+        super(0, `The server didn't answer in ${Math.round(timeoutMs / 1000)} s. Check the connection and try again.`);
+    }
+}
+
+type RequestOptions = RequestInit & {
+    // Give up after this long. Default: WRITE_TIMEOUT_MS for writes (anything
+    // but GET and HEAD), none for reads. null: never, for writes whose work on
+    // the server has no useful upper bound.
+    timeoutMs?: number | null,
+};
+
+// One console line for a write that was slow, or a request that timed out,
+// with what tells a request queued in the browser from a slow server: over
+// HTTP/1.1 the browser opens about 6 connections per host and every <audio>
+// element still loading holds one, so enough of them can starve an API call;
+// over h2 they can't.
+// `headers` is when the response's status and headers came, if they did: a
+// request that got those and then timed out did reach the server and was
+// answered, and it is the body that never arrived.
+// Console only, nothing is sent anywhere.
+function reportSlow(method: string, path: string, ms: number, outcome: string, headers: string) {
+    let protocol = 'unknown';
+    try {
+        const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        protocol = nav?.nextHopProtocol || 'unknown';
+    } catch {
+        // no navigation timing here
+    }
+    const online = typeof navigator === 'undefined' ? 'unknown' : String(navigator.onLine);
+    const audio = typeof document === 'undefined' ? 'unknown' : String(document.querySelectorAll('audio').length);
+    console.warn(`[api] slow request: ${method} ${path.split('?')[0]} ${outcome} after ${Math.round(ms)} ms`
+        + ` (response headers=${headers}, online=${online}, protocol=${protocol}, audio elements=${audio})`);
+}
+
+// (exported for its tests; the page uses the functions below)
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const { timeoutMs: timeoutOption, signal: callerSignal, ...init } = options;
+    const method = (init.method ?? 'GET').toUpperCase();
+    const write = method !== 'GET' && method !== 'HEAD';
+    const timeoutMs = timeoutOption === undefined ? (write ? WRITE_TIMEOUT_MS : null) : timeoutOption;
+
     const headers = new Headers(init.headers);
     if (init.body !== undefined)
         headers.set('content-type', 'application/json');
-    const res = await fetch(path, { ...init, headers, credentials: 'same-origin' });
-    if (!res.ok) {
-        let message = `${res.status} ${res.statusText}`;
-        try {
-            const body = await res.json();
-            if (typeof body?.error === 'string')
-                message = body.error;
-            else if (typeof body?.message === 'string')
-                message = body.message;
-            if (Array.isArray(body?.details))
-                message += `: ${body.details.join('; ')}`;
-        } catch {
-            // not JSON
+
+    // Our own controller rather than AbortSignal.timeout, to tell our timeout
+    // from the caller's abort, and to pass the caller's signal on without
+    // needing AbortSignal.any.
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = timeoutMs === null ? undefined : setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, timeoutMs);
+    const forward = () => controller.abort(callerSignal?.reason);
+    if (callerSignal?.aborted)
+        forward();
+    else
+        callerSignal?.addEventListener('abort', forward);
+
+    const started = performance.now();
+    let outcome = 'failed';
+    let headersCame = 'none';
+    try {
+        const res = await fetch(path, { ...init, headers, credentials: 'same-origin', signal: controller.signal });
+        outcome = `answered ${res.status}`;
+        headersCame = `${res.status} at ${Math.round(performance.now() - started)} ms`;
+        if (!res.ok) {
+            let message = `${res.status} ${res.statusText}`;
+            try {
+                const body = await res.json();
+                if (typeof body?.error === 'string')
+                    message = body.error;
+                else if (typeof body?.message === 'string')
+                    message = body.message;
+                if (Array.isArray(body?.details))
+                    message += `: ${body.details.join('; ')}`;
+            } catch {
+                // not JSON
+            }
+            throw new ApiError(res.status, message);
         }
-        throw new ApiError(res.status, message);
+        if (res.status === 204)
+            return undefined as T;
+        return await res.json() as T;
+    } catch (e) {
+        // (the timeout can also fire while the body is being read)
+        if (timedOut && timeoutMs !== null && !(e instanceof ApiError)) {
+            outcome = 'timed out';
+            throw new ApiTimeoutError(timeoutMs);
+        }
+        if (callerSignal?.aborted)
+            outcome = 'aborted by the page';
+        throw e;
+    } finally {
+        clearTimeout(timer);
+        callerSignal?.removeEventListener('abort', forward);
+        const ms = performance.now() - started;
+        if (outcome === 'timed out' || (write && ms >= SLOW_REQUEST_MS))
+            reportSlow(method, path, ms, outcome, headersCame);
     }
-    if (res.status === 204)
-        return undefined as T;
-    return await res.json() as T;
 }
 
 // The signed-in user, or null when signed out.
@@ -123,12 +212,12 @@ export function searchMetadata(title: string, artist: string): Promise<MetadataS
     const query = new URLSearchParams({ title });
     if (artist.trim() !== '')
         query.set('artist', artist);
-    return request(`/api/metadata/search?${query}`, { signal: AbortSignal.timeout(SAVE_TIMEOUT_MS) });
+    return request(`/api/metadata/search?${query}`, { timeoutMs: SAVE_TIMEOUT_MS });
 }
 
 // Has the backend look for the song's cover and cache it; 404 if there is none.
 export function fetchSongCover(id: number): Promise<SongWithCoverSource> {
-    return request(`/api/songs/${id}/cover`, { method: 'POST', signal: AbortSignal.timeout(SAVE_TIMEOUT_MS) });
+    return request(`/api/songs/${id}/cover`, { method: 'POST', timeoutMs: SAVE_TIMEOUT_MS });
 }
 
 export function deleteSongCover(id: number): Promise<void> {
@@ -256,11 +345,17 @@ export function saveTracks(sessionId: number, body: TrackListPut): Promise<Sessi
     return request(`/api/sessions/${sessionId}/tracks`, {
         method: 'PUT',
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
+        timeoutMs: SAVE_TIMEOUT_MS,
     });
 }
 
 // --- uploads (editors) ------------------------------------------------------
+//
+// The files themselves go through tus-js-client (components/Upload.tsx), not
+// through here. The calls around them have no timeout: finishing moves and
+// registers a whole session folder and aborting deletes one, which on a slow
+// volume has no useful upper bound, and giving up early would only hide how
+// it ended.
 
 // the signed-in user's open upload batches, to resume after a reload
 export function listUploads(): Promise<UploadBatch[]> {
@@ -268,15 +363,15 @@ export function listUploads(): Promise<UploadBatch[]> {
 }
 
 export function declareUpload(body: UploadDeclaration): Promise<UploadBatch> {
-    return request('/api/uploads', { method: 'POST', body: JSON.stringify(body) });
+    return request('/api/uploads', { method: 'POST', body: JSON.stringify(body), timeoutMs: null });
 }
 
 export function finishUpload(id: number): Promise<{ sessionId: number }> {
-    return request(`/api/uploads/${id}/finish`, { method: 'POST', body: '{}' });
+    return request(`/api/uploads/${id}/finish`, { method: 'POST', body: '{}', timeoutMs: null });
 }
 
 export function abortUpload(id: number): Promise<void> {
-    return request(`/api/uploads/${id}`, { method: 'DELETE' });
+    return request(`/api/uploads/${id}`, { method: 'DELETE', timeoutMs: null });
 }
 
 // --- admin -----------------------------------------------------------------------

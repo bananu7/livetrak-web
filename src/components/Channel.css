@@ -8,8 +8,9 @@
      780px, the mixer's height: the name sits under the channel's 750px box.
      Any taller and the mixer scrolls up and down. */
   grid-template-rows:270px 50px 50px 300px 30px;
+  /* as wide as the mixer makes the channel (Player.css), whatever is in it */
+  grid-template-columns: minmax(0, 1fr);
 
-  width: 100px;
   height: 750px;
   box-sizing: border-box;
   background: none;
@@ -20,6 +21,27 @@
   user-select: none;
   border-left: 1px solid #999;
   border-right: 1px solid #999;
+
+  /* the labels under the lamp and the buttons go by the channel's width */
+  container-type: inline-size;
+}
+
+/* SOLO and MUTE, each with its label under it. The labels are smaller in a
+   narrow channel, or they'd run into one another. */
+.channel .toggleButton {
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: clamp(10px, 13cqw, 12px);
+}
+
+.channel .toggleButton.left {
+  float: left;
+}
+
+.channel .toggleButton.right {
+  float: right;
 }
 
 /* one line, so a long name can't make the mixer taller */
@@ -30,9 +52,20 @@
   text-overflow: ellipsis;
 }
 
+/* The fader with its meter. In a channel at its full width it sits 10px left
+   of the middle, as it always has; a narrow channel has no room for that. */
+.channel .faderRow {
+  display: flex;
+  max-width: 100%;
+  margin-left: clamp(-10px, 81px - 100%, 0px);
+}
+
+/* 65px of scale; a narrow channel cuts the scale's lines short on the right,
+   down to the 50px the cap and the numbers take */
 .channel .fader {
   height: 300px;
-  width: 65px;
+  flex: 0 1 65px;
+  min-width: 50px;
 }
 
 .channel input[type=range] {
@@ -169,7 +202,8 @@
 
 .recPlayWrapper {
     background-color: #111;
-    font-size: 12px;
+    font-size: clamp(11px, 14cqw, 12px);
+    white-space: nowrap;
     height: 50px;
     width: 100%;
     display: flex;

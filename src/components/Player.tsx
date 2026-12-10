@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, CSSProperties } from 'react'
 import { AudioChannel } from './AudioChannel.tsx'
 import { FxChannel, MasterChannel } from './MasterChannel.tsx'
 import { Transport } from './Transport.tsx'
@@ -574,13 +574,16 @@ export function Player(props: PlayerProps) {
                 {canEdit && <button className="btn" onClick={() => setEditingTracks(true)}>Edit tracks</button>}
             </div>
 
-            <div className="stage">
+            {/* --strips: how many share the mixer's width (the tracks, FX and master) */}
+            <div className="stage" style={{ '--strips': channels.length + 2 } as CSSProperties}>
                 <div className="channels">
                     {channels}
-                    <FxChannel controller={fxChannelController} state={mix.fxReturn}
-                        onChange={fxReturn => changeMix(m => ({ ...m, fxReturn }))} />
-                    <MasterChannel controller={masterChannelController} state={mix.master}
-                        onChange={master => changeMix(m => ({ ...m, master }))} />
+                    <div className="buses">
+                        <FxChannel controller={fxChannelController} state={mix.fxReturn}
+                            onChange={fxReturn => changeMix(m => ({ ...m, fxReturn }))} />
+                        <MasterChannel controller={masterChannelController} state={mix.master}
+                            onChange={master => changeMix(m => ({ ...m, master }))} />
+                    </div>
                 </div>
 
                 <aside className="sidePanel">
