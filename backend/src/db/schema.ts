@@ -107,6 +107,17 @@ export interface SongsTable {
     id: Generated<number>;
     title: string;
     notes: string | null;
+    // the original recording, picked by an editor (migration 0006)
+    artist: string | null;
+    release: string | null;
+    year: number | null;
+    mbRecordingId: string | null;
+    mbReleaseId: string | null;
+    // cached cover: file name inside the covers directory, and its MIME type
+    coverFile: string | null;
+    coverMime: string | null;
+    spotifyUrl: string | null;
+    youtubeUrl: string | null;
     createdAt: CreatedAt;
     updatedAt: UpdatedAt;
 }

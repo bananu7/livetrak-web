@@ -429,6 +429,8 @@ export function Player(props: PlayerProps) {
     };
 
     const playingRegion = regionAt(regions, displayedProjectTime);
+    // its cover and artist, once the song list has loaded; the title never waits for it
+    const playingSong = playingRegion?.songId != null ? songs.find(s => s.id === playingRegion.songId) : undefined;
 
     // Save the mixer as a song region's mix: everyone hears it whenever that
     // song plays.
@@ -545,7 +547,13 @@ export function Player(props: PlayerProps) {
 
                 <aside className="sidePanel">
                     <div className="screen">
-                        <span className="screenSong">{playingRegion ? regionLabel(playingRegion).toUpperCase() : 'BETWEEN SONGS'}</span>
+                        <span className="screenSongRow">
+                            {playingSong?.coverUrl && <img className="screenCover" src={playingSong.coverUrl} alt="" />}
+                            <span className="screenSongText">
+                                <span className="screenSong">{playingRegion ? regionLabel(playingRegion).toUpperCase() : 'BETWEEN SONGS'}</span>
+                                {playingSong?.artist && <span className="screenArtist">{playingSong.artist.toUpperCase()}</span>}
+                            </span>
+                        </span>
                         <span className="screenTime" id="playbackPosition">{floatToTimestring(displayedProjectTime).replace(/ /g, '')}</span>
                         <span className="screenSub">
                             <span>{playingRegion && `SONG ${regions.indexOf(playingRegion) + 1}/${regions.length}  ${minutesSeconds(displayedProjectTime - playingRegion.startSeconds)}/${minutesSeconds(playingRegion.endSeconds - playingRegion.startSeconds)}`}</span>

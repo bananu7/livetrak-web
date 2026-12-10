@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { Song, SongDetail, SongNote, SongTake } from '../../backend/src/api/types';
+import type { MetadataCandidate, Song, SongDetail, SongMetadata, SongNote, SongTake } from '../../backend/src/api/types';
 import {
-    formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, sortSongs, takeCountLabel, takeOf,
+    candidateLine, candidatePatch, formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName, songByline,
+    sortSongs, spotifyEmbedUrl, takeCountLabel, takeOf, youtubeEmbedUrl,
 } from './songs';
 
-const song = (id: number, title: string, regionCount = 0): Song => ({ id, title, notes: null, regionCount });
+const NO_METADATA: SongMetadata = {
+    artist: null, release: null, year: null, mbRecordingId: null, mbReleaseId: null,
+    coverUrl: null, spotifyUrl: null, youtubeUrl: null,
+};
+
+const song = (id: number, title: string, regionCount = 0): Song => ({ id, title, notes: null, regionCount, ...NO_METADATA });
 
 function take(regionId: number, extra: Partial<SongTake> = {}): SongTake {
     return {
@@ -51,11 +57,60 @@ describe('songs', () => {
     it('names sessions and finds takes', () => {
         expect(sessionName(take(1))).toBe('261206_104345');
         expect(sessionName(take(1, { sessionTitle: 'Friday' }))).toBe('Friday');
-        const detail: SongDetail = { id: 1, title: 'A', notes: null, takes: [take(1), take(2, { startSeconds: 90 })], sessionNotes: [] };
+        const detail: SongDetail = { ...NO_METADATA, id: 1, title: 'A', notes: null, takes: [take(1), take(2, { startSeconds: 90 })], sessionNotes: [] };
         expect(takeOf(detail, note(1, 2))?.startSeconds).toBe(90);
         expect(takeOf(detail, note(1, 3))).toBeUndefined();
         expect(sessionHref(12)).toBe('#/session/12');
         expect(sessionHref(12, 0)).toBe('#/session/12');
         expect(sessionHref(12, 754.46)).toBe('#/session/12?t=754.5');
+    });
+});
+
+describe('songByline', () => {
+    it('joins what is known of artist, release and year', () => {
+        expect(songByline({ artist: 'Black Sabbath', release: 'Paranoid', year: 1970 })).toBe('Black Sabbath · Paranoid (1970)');
+        expect(songByline({ artist: 'Black Sabbath', release: null, year: 1970 })).toBe('Black Sabbath · 1970');
+        expect(songByline({ artist: null, release: 'Paranoid', year: null })).toBe('Paranoid');
+        expect(songByline({ artist: 'Black Sabbath', release: null, year: null })).toBe('Black Sabbath');
+        expect(songByline(NO_METADATA)).toBeNull();
+    });
+});
+
+describe('embed URLs', () => {
+    it('are built from the stored form of the links', () => {
+        expect(spotifyEmbedUrl('https://open.spotify.com/track/1jzDzZWeSDBg5fhNc3tczV'))
+            .toBe('https://open.spotify.com/embed/track/1jzDzZWeSDBg5fhNc3tczV');
+        expect(spotifyEmbedUrl('https://open.spotify.com/album/6r7LZXAVueS5DqdrvXJJK7'))
+            .toBe('https://open.spotify.com/embed/album/6r7LZXAVueS5DqdrvXJJK7');
+        expect(youtubeEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'))
+            .toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    });
+
+    it('are null for anything else, so nothing else gets framed', () => {
+        for (const bad of [null, '', 'https://evil.example/', 'javascript:alert(1)',
+            'https://open.spotify.com/track/1jzDzZWeSDBg5fhNc3tczV?si=x', 'https://open.spotify.com/track/1jzDzZWeSDBg5fhNc3tczV/../../x',
+            'https://www.youtube.com/watch?v=dQw4w9WgXcQ&autoplay=1', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ"onload="x'] ) {
+            expect(spotifyEmbedUrl(bad), String(bad)).toBeNull();
+            expect(youtubeEmbedUrl(bad), String(bad)).toBeNull();
+        }
+    });
+});
+
+describe('MusicBrainz candidates', () => {
+    const candidate: MetadataCandidate = {
+        recordingId: '32c7dd3a-eecf-4a5c-8d84-b66a1b71707c', title: 'Paranoid', artist: 'Black Sabbath',
+        releaseId: 'b3f77052-8b22-4e50-84fe-c5e803fdc407', release: 'Axe Attack', year: 1980, score: 100,
+    };
+
+    it('are listed by artist, release and year', () => {
+        expect(candidateLine(candidate)).toBe('Black Sabbath · Axe Attack (1980)');
+        expect(candidateLine({ ...candidate, release: null, releaseId: null, year: null })).toBe('Black Sabbath');
+    });
+
+    it('set the artist, release, year and ids when picked, never the title', () => {
+        expect(candidatePatch(candidate)).toEqual({
+            artist: 'Black Sabbath', release: 'Axe Attack', year: 1980,
+            mbRecordingId: '32c7dd3a-eecf-4a5c-8d84-b66a1b71707c', mbReleaseId: 'b3f77052-8b22-4e50-84fe-c5e803fdc407',
+        });
     });
 });

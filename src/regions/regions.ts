@@ -77,7 +77,7 @@ export function nextRegion(regions: SessionRegion[], r: SessionRegion): SessionR
 }
 
 // The song with this title (case and surrounding spaces ignored), if any.
-export function findSong(songs: Song[], title: string): Song | undefined {
+export function findSong<S extends Pick<Song, 'title'>>(songs: S[], title: string): S | undefined {
     const key = title.trim().toLocaleLowerCase();
     return songs.find(s => s.title.trim().toLocaleLowerCase() === key);
 }

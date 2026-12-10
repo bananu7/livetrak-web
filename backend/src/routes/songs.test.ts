@@ -125,7 +125,11 @@ describe('song read API', () => {
         const z = (await get(zebra)).body!;
         expect(z.takes.map(tk => tk.regionId)).toEqual([zebraTake]);
         expect(z.sessionNotes.map(n => n.body)).toEqual(['loose, at end', 'zebra']);
-        expect((await get(empty)).body).toEqual({ id: empty, title: 'Nothing yet', notes: null, takes: [], sessionNotes: [] });
+        expect((await get(empty)).body).toEqual({
+            id: empty, title: 'Nothing yet', notes: null, takes: [], sessionNotes: [],
+            artist: null, release: null, year: null, mbRecordingId: null, mbReleaseId: null,
+            coverUrl: null, spotifyUrl: null, youtubeUrl: null,
+        });
     });
 
     it('404s an unknown id and 400s a malformed one', async () => {

@@ -1,10 +1,11 @@
+import { mkdir } from 'node:fs/promises';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { createAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db/connect.js';
 import { migrateToLatest } from './db/migrate.js';
-import { mkdir } from 'node:fs/promises';
+import { createMetadata } from './metadata/client.js';
 import { cleanupOrphanSongFiles } from './songFiles.js';
 import { cleanupStaleUploads } from './upload/batches.js';
 
@@ -25,9 +26,20 @@ const auth = createAuth(db, {
 // can't be made now: an upload tries again, and reports the error.
 await mkdir(config.songFilesDir, { recursive: true })
     .catch(e => console.error(`could not create ${config.songFilesDir}`, e));
+// The cover cache is made here so a volume we can't write to shows up at
+// startup, not at the first cover; covers are an extra, so it isn't fatal.
+await mkdir(config.songCoversDir, { recursive: true })
+    .catch(e => console.error(`can't create the cover cache ${config.songCoversDir}`, e));
+if (config.metadataContact === null)
+    console.log('METADATA_CONTACT is not set: MusicBrainz search and cover downloads are off');
 
 const app = createApp({
-    db, auth, sessionRoot: config.sessionRoot, uploadDir: config.uploadDir, songFilesDir: config.songFilesDir,
+    db, auth,
+    sessionRoot: config.sessionRoot,
+    uploadDir: config.uploadDir,
+    songFilesDir: config.songFilesDir,
+    coversDir: config.songCoversDir,
+    metadata: config.metadataContact === null ? null : createMetadata({ contact: config.metadataContact }),
 });
 
 const server = serve({ fetch: app.fetch, port: config.port }, info => {

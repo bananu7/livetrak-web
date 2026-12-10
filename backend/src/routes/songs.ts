@@ -3,6 +3,7 @@
 
 import { sql } from 'kysely';
 import type { ApiError, SongDetail, SongNote, SongTake } from '../api/types.js';
+import { SONG_METADATA_COLUMNS, songMetadata } from '../db/songs.js';
 import { regionBpm } from '../analysis/beats.js';
 import { requireRole, type RouteModule } from '../http.js';
 import { parseId } from './input.js';
@@ -21,8 +22,8 @@ export const songRoutes: RouteModule = (app, { db }) => {
         if (id === null)
             return c.json({ error: 'invalid song id' } satisfies ApiError, 400);
         const song = await db.selectFrom('songs')
-            .select(['id', 'title', 'notes'])
-            .where('id', '=', id)
+            .select(['songs.id', 'songs.title', 'songs.notes', ...SONG_METADATA_COLUMNS])
+            .where('songs.id', '=', id)
             .executeTakeFirst();
         if (!song)
             return c.json({ error: 'not found' } satisfies ApiError, 404);
@@ -85,7 +86,10 @@ export const songRoutes: RouteModule = (app, { db }) => {
         }
 
         const body: SongDetail = {
-            ...song,
+            id: song.id,
+            title: song.title,
+            notes: song.notes,
+            ...songMetadata(song),
             takes: takes.map(({ confirmedAt, ...t }): SongTake => ({
                 ...t, recordedAt: iso(t.recordedAt), bpm: t.bpm ?? null, confirmed: confirmedAt !== null,
             })),

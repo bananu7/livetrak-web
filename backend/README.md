@@ -21,6 +21,7 @@ lockfile).
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
 | `src/app.ts` | HTTP app: `/healthz`, `/api/auth/*`, and the route modules. |
 | `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `songs.ts` (`GET /api/songs/:id`), `edit.ts` (edit API); `input.ts` checks request bodies. |
+| `src/routes/metadata.ts`, `src/metadata/` | Song metadata from outside: MusicBrainz search, cover download and cache, link checks; see [Song metadata](#song-metadata). `outbound.ts` is the only code that calls other sites. |
 | `src/mix/format.ts` | The stored mix format (v1) and its validator; see [Mixes](#mixes). |
 | `src/api/types.ts` | Response types, no runtime imports: the player imports them. |
 | `src/routes/attachments.ts`, `src/songFiles.ts` | Song attachments (sheet music, tabs): routes; accepted types, naming, storage (see [Song attachments](#song-attachments)). |
@@ -47,7 +48,8 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
 | GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beats (seconds from the session start) inside the region's current bounds, read off the session's beat map, for the player's tempo line; `{ bpm: null, beats: [] }` if the worker hasn't analysed the session or nobody plays there |
-| GET | `/api/songs/:id` | listener | `SongDetail`: the song, its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`; newest session first) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
+| GET | `/api/songs/:id/cover` | listener | The song's cached cover image (JPEG, PNG or WebP); 404 without one. The URL in `coverUrl` carries a version, so it is cached for a year |
+| GET | `/api/songs/:id` | listener | `SongDetail`: the song with its metadata (artist, release, year, MusicBrainz ids, `coverUrl`, links), its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`; newest session first) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
 | GET | `/api/songs/:id/attachments` | listener | `SongAttachment[]`, oldest first: the song's sheet music, tabs and charts |
 | GET, HEAD | `/api/song-attachments/:id/file` | listener | The file, as a download (`Content-Disposition: attachment`) |
 | GET, HEAD | `/api/song-attachments/:id/inline` | listener | PDFs and images only (404 for the rest): the same bytes with `Content-Disposition: inline`, for the song page's preview |
@@ -64,8 +66,11 @@ anything shared, notes belong to their author.
 | PATCH | `/api/sessions/:id` | `{ title }` (null clears) | `{ id, title }` |
 | PUT | `/api/sessions/:id/tracks` | `{ tracks: [{ id, name, hidden? }] }` | Every track of the session exactly once, in mixer order; visible ones get positions 0…n-1. Returns `SessionTrack[]`. Queues the session's analysis when this changes which tracks are drums (and some are) |
 | GET | `/api/songs` | – (listener) | `Song[]` with `regionCount`, by title |
-| POST | `/api/songs` | `{ title, notes? }` | 201 `Song`; 409 if the title exists |
-| PATCH, DELETE | `/api/songs/:id` | `{ title?, notes? }` | Deleting keeps the regions, unlabelled |
+| POST | `/api/songs` | `{ title, notes?, …metadata }` | 201 `Song`; 409 if the title exists |
+| PATCH, DELETE | `/api/songs/:id` | `{ title?, notes?, artist?, release?, year?, mbRecordingId?, mbReleaseId?, spotifyUrl?, youtubeUrl? }` | Metadata fields: null clears. Links must be a Spotify track/album or a YouTube video link and are stored in one form. Deleting keeps the regions, unlabelled, and removes the cached cover |
+| GET | `/api/metadata/search?title=…&artist=…` | – | `{ candidates: MetadataCandidate[] }` from MusicBrainz, best first (at most 12). 503 if `METADATA_CONTACT` isn't set or MusicBrainz is busy, 502 if it answers badly, 504 if it is too slow |
+| POST | `/api/songs/:id/cover` | – | Finds, downloads and caches the song's cover -> `Song` + `coverSource`. 404 `no cover found`, 409 if the song has neither an artist nor a MusicBrainz release, 503/502/504 as above |
+| DELETE | `/api/songs/:id/cover` | | 204 |
 | POST | `/api/sessions/:id/regions` | `{ startSeconds, endSeconds, songId? }` | 201 `SessionRegion`, `source: manual`, confirmed by the caller |
 | PATCH | `/api/regions/:id` | `{ startSeconds?, endSeconds?, songId?, confirm? }` | Any edit confirms it (it's no longer the worker's guess); `confirm: false` withdraws |
 | DELETE | `/api/regions/:id` | | 204. A real delete, for mistakes; see [Ground truth](#ground-truth) |
@@ -122,6 +127,44 @@ be a track of that session. A template (`sessionId` null) keys them by track
 name (`Keys`), so it carries over to other sessions: saving a mix as a template
 maps file → name, applying one maps name → file (visible tracks first).
 Channels with no counterpart are dropped and listed in `unmatched`.
+
+### Song metadata
+
+A song can carry its original recording: artist, release, year, the
+MusicBrainz recording and release ids, a cover, and Spotify / YouTube links.
+**Nothing is filled in automatically.** An editor searches
+(`GET /api/metadata/search`), picks a candidate, and the player saves that pick
+with `PATCH /api/songs/:id`; the fields can also be typed by hand. A search or
+a re-analysis never changes a song.
+
+Covers: `POST /api/songs/:id/cover` tries the Cover Art Archive's front cover
+of the picked release (`mbReleaseId`), then the first Deezer hit for artist +
+title, then iTunes. The two fallbacks search by name, so they need an artist.
+The image is downloaded once into `SONG_COVERS_DIR` under a random name and
+served from `/api/songs/:id/cover`; the player never loads it from the source.
+What is stored must be a JPEG, PNG or WebP by its first bytes (the source's
+`Content-Type` is ignored), at most 5 MB, and is served with that type,
+`X-Content-Type-Options: nosniff` and a `sandbox` CSP.
+
+Calling other sites (`src/metadata/outbound.ts`):
+
+- Only `https://` to `musicbrainz.org`, `coverartarchive.org`, `api.deezer.com`
+  and `itunes.apple.com`; images only from `coverartarchive.org`,
+  `archive.org`, `dzcdn.net` and `mzstatic.com` (and their subdomains), with
+  every redirect checked against that list. URLs are our constants plus
+  encoded query values.
+- MusicBrainz asks for [at most one request a second and a User-Agent with a
+  contact](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting). Searches
+  go through an in-process queue, 1.1 s apart, at most 5 waiting (more get a
+  503). The User-Agent is `livetrak-web/1.0 ( <METADATA_CONTACT> )`. Without
+  `METADATA_CONTACT` the search and the cover download answer 503 and no
+  request leaves the pod; fields typed by hand still save.
+- 10 s timeout per lookup; answers are capped (2 MB JSON, 5 MB image).
+
+The Spotify and YouTube links are shown as the sites' own embedded players
+(`open.spotify.com/embed/…`, `youtube-nocookie.com/embed/…`). The Spotify Web
+API is not used. If a `Content-Security-Policy` is ever added in front of the
+player, it needs `frame-src https://open.spotify.com https://www.youtube-nocookie.com`.
 
 ### Song attachments
 
@@ -216,6 +259,8 @@ is closed when the client disconnects.
 | `PUBLIC_URL` | the site's public `https://` URL |
 | `PORT` | default 8080 |
 | `MIGRATE_ON_START` | `0` to skip migrations at startup |
+| `METADATA_CONTACT` | optional: a URL or email address MusicBrainz can reach the operator at, sent in the User-Agent of metadata lookups. Unset = MusicBrainz search and cover downloads are off (503) |
+| `SONG_COVERS_DIR` | optional: cache for downloaded song covers. Default `<parent of UPLOAD_DIR>/.livetrak-song-covers` (same volume); created at start |
 | `TRUSTED_PROXIES` | optional, comma-separated IPs/CIDRs of proxies in front of Traefik (see below) |
 
 `npm run users` needs only `DATABASE_URL`, `AUTH_SECRET` and `PUBLIC_URL`.
