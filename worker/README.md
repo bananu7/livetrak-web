@@ -29,6 +29,12 @@ The backend enqueues this job after an upload, with priority 10. The backfill en
 
 If a step raises, the job is failed with the error text and retried with backoff (`60 s × attempts`, up to `max_attempts`). A missing track file doesn't fail the job: the track is skipped and listed under `missing` in the `analysis-run` row.
 
+## Job: `region-tempo` `{"regionId": N}`
+
+Step 3 above for one region. `analyze-session` only measures the auto regions it creates, so the backend enqueues this job (priority 20, dedupe key `region-tempo:N`) when a person draws a region or changes its bounds, for example by splitting one song into two. `npm run analyze -- --tempo` enqueues it for every region that has no tempo yet.
+
+The job reads the region's bounds again after measuring. If they moved in the meantime, it measures again, because the dedupe key keeps the backend from queueing a second job while this one runs. A region deleted since it was queued is skipped, not failed.
+
 ## How results are stored
 
 | table | row | content |

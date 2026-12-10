@@ -48,6 +48,23 @@ export function AudioChannel(props: AudioProps) {
             applyChannel(controller, props.state);
     }, [controller, props.state]);
 
+    // A detached <audio> keeps downloading its src. Over HTTP/1.1 a few such
+    // streams take up every connection the browser allows to the host, and
+    // the next API call (e.g. saving the track list, which unmounts the
+    // mixer) queues behind them indefinitely. So stop the element for good
+    // once it has really left the document; StrictMode's simulated unmount
+    // leaves it connected and is skipped.
+    useEffect(() => {
+        const elem = audioRef.current;
+        return () => {
+            if (!elem || elem.isConnected)
+                return;
+            elem.pause();
+            elem.removeAttribute('src');
+            elem.load();
+        };
+    }, []);
+
     const channel = controller
         ? <Channel state={props.state} onChange={props.onChange} name={props.name} status={status} stereo={props.stereo}/>
         : null;

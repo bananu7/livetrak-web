@@ -169,6 +169,48 @@ export type TrackListPut = { tracks: { id: number, name: string, hidden: boolean
 
 // GET /api/songs -> Song[]
 export type Song = { id: number, title: string, notes: string | null, regionCount: number };
+// GET /api/songs/:id: a song with every take of it and the notes left on them.
+// A take is a region labelled with the song.
+export type SongTake = {
+    regionId: number,
+    sessionId: number,
+    sessionFolder: string,
+    sessionTitle: string | null,
+    // the session's recorded date; null if its folder name didn't parse
+    recordedAt: string | null,
+    startSeconds: number,
+    endSeconds: number,
+    bpm: number | null,
+    source: 'auto' | 'manual',
+    // someone confirmed the region (a worker guess nobody checked is false)
+    confirmed: boolean,
+};
+// A note in one of the song's takes: attached to the take's region, or
+// unattached with `atSeconds` inside the take (start <= at < end).
+export type SongNote = {
+    id: number,
+    sessionId: number,
+    sessionFolder: string,
+    sessionTitle: string | null,
+    recordedAt: string | null,
+    // the take (region) the note belongs to
+    regionId: number,
+    atSeconds: number | null,
+    authorId: string | null,
+    authorName: string | null,
+    body: string,
+    createdAt: string,
+    updatedAt: string,
+};
+export type SongDetail = {
+    id: number,
+    title: string,
+    notes: string | null,
+    // newest session first (undated last), then by start
+    takes: SongTake[],
+    // in take order, then by time in the take, then oldest first
+    sessionNotes: SongNote[],
+};
 // POST /api/songs, PATCH /api/songs/:id (partial)
 export type SongInput = { title: string, notes?: string | null };
 
@@ -223,7 +265,8 @@ export type JobInfo = {
     priority: number,
     attempts: number,
     maxAttempts: number,
-    runAfter: string,
+    // null: held (run_after = 'infinity'), not claimed until someone sets a real time
+    runAfter: string | null,
     lockedBy: string | null,
     // refreshed by the worker's heartbeat while it runs the job
     lockedAt: string | null,
@@ -236,7 +279,7 @@ export type JobsOverview = {
     // server clock, to age lockedAt / runAfter without trusting the browser's
     now: string,
     counts: { type: string, status: JobStatus, count: number }[],
-    // every running job, the queue in claim order (capped), the most recently finished (capped)
+    // every running job, the queue in claim order with held jobs last (capped), the most recently finished (capped)
     running: JobInfo[],
     queued: JobInfo[],
     finished: JobInfo[],

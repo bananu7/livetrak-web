@@ -4,7 +4,7 @@
 
 import type {
     JobsOverview, MixInput, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionMix, SessionRegion, SessionSummary, SessionTrack,
-    Song, SongInput, TrackListPut, UploadBatch, UploadDeclaration,
+    Song, SongDetail, SongInput, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
 export type Role = 'listener' | 'editor' | 'admin';
@@ -98,6 +98,11 @@ export function listSongs(): Promise<Song[]> {
     return request('/api/songs');
 }
 
+// a song with its takes across sessions and the notes in them
+export function getSong(id: number): Promise<SongDetail> {
+    return request(`/api/songs/${id}`);
+}
+
 export function createSong(title: string): Promise<Song> {
     return request('/api/songs', { method: 'POST', body: JSON.stringify({ title } satisfies SongInput) });
 }
@@ -134,8 +139,16 @@ export function deleteMix(id: number): Promise<void> {
     return request(`/api/mixes/${id}`, { method: 'DELETE' });
 }
 
+// Bounded so a request stuck in the browser's connection queue surfaces as
+// an error the editor can show, instead of "Saving…" forever.
+const SAVE_TIMEOUT_MS = 30_000;
+
 export function saveTracks(sessionId: number, body: TrackListPut): Promise<SessionTrack[]> {
-    return request(`/api/sessions/${sessionId}/tracks`, { method: 'PUT', body: JSON.stringify(body) });
+    return request(`/api/sessions/${sessionId}/tracks`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
+    });
 }
 
 // --- uploads (editors) ------------------------------------------------------

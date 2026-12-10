@@ -260,7 +260,7 @@ export function Player(props: PlayerProps) {
                 sessionId={session.id}
                 folder={session.folder}
                 tracks={session.tracks}
-                onSaved={saved => { setSession({ ...session, tracks: saved }); setEditing(false); }}
+                onSaved={saved => { setSession(s => s && { ...s, tracks: saved }); setEditing(false); }}
                 onCancel={() => setEditing(false)}
             />
         );

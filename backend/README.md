@@ -19,7 +19,7 @@ lockfile).
 | `src/auth.ts` | Better Auth: username + password (username plugin), public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
 | `src/app.ts` | HTTP app: `/healthz`, `/api/auth/*`, and the route modules. |
-| `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `edit.ts` (edit API); `input.ts` checks request bodies. |
+| `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `songs.ts` (`GET /api/songs/:id`), `edit.ts` (edit API); `input.ts` checks request bodies. |
 | `src/mix/format.ts` | The stored mix format (v1) and its validator; see [Mixes](#mixes). |
 | `src/api/types.ts` | Response types, no runtime imports: the player imports them. |
 | `src/files.ts` | Serving session files: name whitelist, path containment, Range and conditional requests. |
@@ -45,6 +45,7 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
 | GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beat times (seconds from the session start) the analysis worker tracked in the region, for the player's tempo line; `{ bpm: null, beats: [] }` if it hasn't measured the region |
+| GET | `/api/songs/:id` | listener | `SongDetail`: the song, its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`; newest session first) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
 
 ### Editing
 
@@ -222,9 +223,14 @@ the worker changes:
 ```sh
 kubectl exec $B -- node dist/cli/analyze.js                 # every session not analysed yet (priority 0)
 kubectl exec $B -- node dist/cli/analyze.js --folder 261206_104345 --force   # redo one
+kubectl exec $B -- node dist/cli/analyze.js --tempo          # tempo for regions that have none
 ```
 
 A session counts as analysed once the worker wrote its `analysis-run` row.
+
+Drawing a region or changing its bounds (a split, a merge, a dragged edge)
+queues a `region-tempo` job (priority 20) for just that region, since
+`analyze-session` only measures the auto regions it creates.
 
 ## Uploads
 

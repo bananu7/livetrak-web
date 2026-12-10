@@ -42,4 +42,23 @@ describe('GET /api/admin/jobs', () => {
         ]));
         expect(Date.parse(body.now)).not.toBeNaN();
     });
+
+    it("lists jobs held with run_after = 'infinity', after the claimable ones", async () => {
+        const held = await enqueue(t.db, 'held', {}, { priority: 9 });
+        const ready = await enqueue(t.db, 'held', {});
+        const early = await enqueue(t.db, 'held', {});
+        await t.db.updateTable('jobs').set({ runAfter: 'infinity' }).where('id', '=', held!).execute();
+        await t.db.updateTable('jobs').set({ runAfter: '-infinity' }).where('id', '=', early!).execute();
+
+        const res = await t.request('/api/admin/jobs', { as: 'admin' });
+        expect(res.status).toBe(200);
+        const body = await res.json() as JobsOverview;
+
+        const queued = body.queued.filter(j => j.type === 'held');
+        expect(queued.map(j => j.id)).toEqual([early, ready, held]);
+        expect(queued[2]!.runAfter).toBeNull();
+        expect(queued[0]!.runAfter).toBe(queued[0]!.createdAt);
+        expect(Date.parse(queued[1]!.runAfter!)).not.toBeNaN();
+        expect(body.queued.at(-1)!.id).toBe(held);
+    });
 });

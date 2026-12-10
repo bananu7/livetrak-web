@@ -4,6 +4,8 @@ import './App.css'
 import { Me, getMe, hasRole, signOut } from './api'
 import { Login } from './components/Login.tsx'
 import { SessionList } from './components/SessionList.tsx'
+import { SongList } from './components/SongList.tsx'
+import { SongPage } from './components/SongPage.tsx'
 import { Player } from './components/Player.tsx'
 import { Upload } from './components/Upload.tsx'
 import { parseSessionHash, sessionHash } from './sessionLink.ts'
@@ -15,12 +17,18 @@ let audioSystem : AudioSystem|null = null;
 
 // The page lives in the URL hash (#/session/12, #/upload), so reloading or
 // sharing a link keeps it and the browser's back button returns to the list.
-type Route = { kind: 'list' } | { kind: 'session', id: number, at: number | null } | { kind: 'upload' } | { kind: 'jobs' };
+type Route = { kind: 'list' } | { kind: 'session', id: number, at: number | null } | { kind: 'upload' } | { kind: 'jobs' }
+    | { kind: 'songs' } | { kind: 'song', id: number };
 
 function routeFromHash(): Route {
     const session = parseSessionHash(window.location.hash);
     if (session)
         return { kind: 'session', ...session };
+    const song = /^#\/song\/(\d+)$/.exec(window.location.hash);
+    if (song)
+        return { kind: 'song', id: Number(song[1]) };
+    if (window.location.hash === '#/songs')
+        return { kind: 'songs' };
     if (window.location.hash === '#/upload')
         return { kind: 'upload' };
     if (window.location.hash === '#/admin/jobs')
@@ -97,6 +105,25 @@ function App() {
         );
     }
 
+    if (route.kind === 'songs') {
+        return (
+            <div>
+                <p><a href="#/">◀ Sessions</a></p>
+                <h2>Songs</h2>
+                <SongList pickSong={id => { window.location.hash = `#/song/${id}`; }} />
+            </div>
+        );
+    }
+
+    if (route.kind === 'song') {
+        return (
+            <div>
+                <p><a href="#/">◀ Sessions</a> · <a href="#/songs">Songs</a></p>
+                <SongPage key={route.id} songId={route.id} />
+            </div>
+        );
+    }
+
     if (route.kind === 'jobs' && hasRole(me, 'admin')) {
         return (
             <div>
@@ -113,6 +140,7 @@ function App() {
                 <p className="account">
                     Signed in as <strong>{me.name}</strong> · <button className="link" onClick={logOut}>Sign out</button>
                 </p>
+                <p><a href="#/songs">Songs</a></p>
                 {hasRole(me, 'editor') && <p><a href="#/upload">Upload a session</a></p>}
                 {hasRole(me, 'admin') && <p><a href="#/admin/jobs">Analysis worker status</a></p>}
                 <h2>Pick a session:</h2>

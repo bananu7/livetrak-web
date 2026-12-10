@@ -24,7 +24,7 @@ from livetrak_worker.db import Session, Track
 from livetrak_worker.features import analyse_track
 from livetrak_worker.peaks import RESOLUTIONS, decode_dat
 
-from .fakes import FakeStore
+from .fakes import FakeRegion, FakeStore
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -233,3 +233,41 @@ def test_decode_error_is_raised(tmp_path: Path) -> None:
     bad.write_bytes(b"not audio")
     with pytest.raises(DecodeError, match="bad.m4a"):
         analyse_track(bad)
+
+
+def run_region_tempo(store: FakeStore, root: Path, region_id: int) -> dict:
+    return jobs.region_tempo(jobs.Context(store=store, session_root=root, tempo_max_seconds=40), region_id)
+
+
+def test_region_tempo_for_a_hand_drawn_region(session_root: Path) -> None:
+    # e.g. the second half of a split: a manual region with no tempo yet
+    store = make_store()
+    r = store.add_region(SID, 105.0, 175.0, "manual", confirmed=True)
+    result = run_region_tempo(store, session_root, r.id)
+    data = store.analysis[("tempo", SID, None, r.id)]["data"]
+    assert data["bpm"] == pytest.approx(100, rel=0.04)
+    assert data["beats"][0] >= 105.0
+    assert result == {"regionId": r.id, "bpm": data["bpm"]}
+
+
+def test_region_tempo_skips_a_deleted_region(session_root: Path) -> None:
+    store = make_store()
+    assert run_region_tempo(store, session_root, 12345) == {"regionId": 12345, "skipped": "region deleted"}
+    assert not any(k[0] == "tempo" for k in store.analysis)
+
+
+def test_region_tempo_measures_again_when_the_region_moves(session_root: Path) -> None:
+    store = make_store()
+    r = store.add_region(SID, 20.0, 175.0, "manual", confirmed=True)
+    reads = 0
+
+    def split_after_first_measurement(region: FakeRegion) -> None:
+        nonlocal reads
+        reads += 1
+        if reads == 2:  # the re-check after measuring: someone split it meanwhile
+            region.start = 105.0
+    store.on_get_region = split_after_first_measurement
+    run_region_tempo(store, session_root, r.id)
+    data = store.analysis[("tempo", SID, None, r.id)]["data"]
+    assert data["bpm"] == pytest.approx(100, rel=0.04)
+    assert data["beats"][0] >= 105.0
