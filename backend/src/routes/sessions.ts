@@ -48,6 +48,21 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
                     from regions join songs on songs.id = regions.song_id
                     where regions.session_id = s.id
                 )`.as('songTitles'),
+                // the longest track, from the worker's overview peaks (their JSON
+                // carries sampleRate, samplesPerPixel and length in pixels); null
+                // until the worker has run. CASE guards the casts against odd JSON.
+                sql<number | null>`(
+                    select max(case
+                        when jsonb_typeof(a.data->'length') = 'number'
+                            and jsonb_typeof(a.data->'samplesPerPixel') = 'number'
+                            and jsonb_typeof(a.data->'sampleRate') = 'number'
+                            and (a.data->>'sampleRate')::float8 > 0
+                        then (a.data->>'length')::float8 * (a.data->>'samplesPerPixel')::float8
+                            / (a.data->>'sampleRate')::float8
+                    end)
+                    from analysis a
+                    where a.session_id = s.id and a.kind = 'peaks-overview' and a.track_id is not null
+                )`.as('durationSeconds'),
             ])
             .orderBy(sql`s.recorded_at desc nulls last`)
             .orderBy('s.folder', 'desc')
@@ -62,6 +77,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
             regionCount: Number(r.regionCount ?? 0),
             noteCount: Number(r.noteCount ?? 0),
             songTitles: r.songTitles ?? [],
+            durationSeconds: r.durationSeconds === null ? null : Number(r.durationSeconds),
         }));
         return c.json(body);
     });

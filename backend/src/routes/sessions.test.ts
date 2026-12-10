@@ -104,10 +104,38 @@ describe('session read API', () => {
             expect(list.map(s => s.id)).toEqual([sessionId, olderId, missingId, escapingId]);
             expect(list[0]).toEqual({
                 id: sessionId, folder: FOLDER, recordedAt: '2026-12-06T09:43:45.000Z', title: 'Friday',
-                trackCount: 3, regionCount: 3, noteCount: 2, songTitles: ['Alpha', 'Zebra'],
+                trackCount: 3, regionCount: 3, noteCount: 2, songTitles: ['Alpha', 'Zebra'], durationSeconds: null,
             });
             expect(list[1]).toMatchObject({ trackCount: 0, regionCount: 1, noteCount: 0, songTitles: ['Alpha'] });
             expect(list[3]).toMatchObject({ recordedAt: null, songTitles: [] });
+        });
+    });
+
+    describe('GET /api/sessions durations', () => {
+        it('gives the longest track from the overview peaks, ignoring malformed rows', async () => {
+            const t2 = await createTestApp();
+            try {
+                const sid = await t2.db.insertInto('sessions').values({ folder: '261201_100000', recordedAt: null, title: null })
+                    .returning('id').executeTakeFirstOrThrow().then(r => r.id);
+                const [a, b, c] = await t2.db.insertInto('tracks').values([
+                    { sessionId: sid, file: 'TRACK01.m4a', channel: 1, name: 'a', position: 0 },
+                    { sessionId: sid, file: 'TRACK02.m4a', channel: 2, name: 'b', position: 1 },
+                    { sessionId: sid, file: 'TRACK03.m4a', channel: 3, name: 'c', position: 2 },
+                ]).returning('id').execute();
+                const peaks = (length: number) => JSON.stringify({ sampleRate: 44100, samplesPerPixel: 16384, length });
+                await t2.db.insertInto('analysis').values([
+                    { sessionId: sid, trackId: a.id, kind: 'peaks-overview', data: peaks(100) },
+                    { sessionId: sid, trackId: b.id, kind: 'peaks-overview', data: peaks(200) },
+                    // other kinds and malformed rows don't count
+                    { sessionId: sid, trackId: a.id, kind: 'peaks', data: JSON.stringify({ sampleRate: 44100, samplesPerPixel: 1024, length: 999999 }) },
+                    { sessionId: sid, trackId: c.id, kind: 'peaks-overview', data: JSON.stringify({ sampleRate: 0, samplesPerPixel: 'x', length: 'lots' }) },
+                ]).execute();
+                const list = await (await t2.request('/api/sessions', { as: 'listener' })).json() as SessionSummary[];
+                expect(list).toHaveLength(1);
+                expect(list[0].durationSeconds).toBeCloseTo(200 * 16384 / 44100, 6);
+            } finally {
+                await t2.close();
+            }
         });
     });
 
