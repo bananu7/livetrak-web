@@ -29,7 +29,7 @@ export function ChannelStrip(props: ChannelStripProps) {
         setEq({ midFrequency: midFrequencies[index] });
     };
 
-    const fx = <RotaryEncoder value={s.fxSend} setValue={f => set({ fxSend: f })} zeroAtCenter={false} color="blue">FX</RotaryEncoder>;
+    const fx = <RotaryEncoder value={s.fxSend} setValue={f => set({ fxSend: f })} mode="unipolar" color="blue">FX</RotaryEncoder>;
     const pan = <RotaryEncoder value={s.pan} setValue={p => set({ pan: p })} color="red">PAN</RotaryEncoder>;
 
     // EQ OFF bypasses the EQ (low cut included) but not FX and pan; the EQ's
@@ -41,7 +41,7 @@ export function ChannelStrip(props: ChannelStripProps) {
             {pan}
             <button>LOW CUT</button>
             <RotaryEncoder value={0} color="green">HIGH</RotaryEncoder>
-            <RotaryEncoder value={midFreqValue} zeroAtCenter={false} color="green">{midFreqLabel}</RotaryEncoder>
+            <RotaryEncoder value={midFreqValue} mode="point" color="green">{midFreqLabel}</RotaryEncoder>
             <RotaryEncoder value={0} color="green">MID</RotaryEncoder>
             <RotaryEncoder value={0} color="green">LOW</RotaryEncoder>
         </div>);
@@ -53,7 +53,7 @@ export function ChannelStrip(props: ChannelStripProps) {
         {pan}
         <button className={s.eq.lowCut ? "toggled" : ""} onClick={() => setEq({ lowCut: !s.eq.lowCut })}>LOW CUT</button>
         <RotaryEncoder value={eqDbToKnob(s.eq.highDb)} setValue={v => setEq({ highDb: knobToEqDb(v) })} color="green">HIGH</RotaryEncoder>
-        <RotaryEncoder value={midFreqValue} setValue={setMidFreq} step={MID_FREQ_STEP} zeroAtCenter={false} color="green">{midFreqLabel}</RotaryEncoder>
+        <RotaryEncoder value={midFreqValue} setValue={setMidFreq} step={MID_FREQ_STEP} mode="point" color="green">{midFreqLabel}</RotaryEncoder>
         <RotaryEncoder value={eqDbToKnob(s.eq.midDb)} setValue={v => setEq({ midDb: knobToEqDb(v) })} color="green">MID</RotaryEncoder>
         <RotaryEncoder value={eqDbToKnob(s.eq.lowDb)} setValue={v => setEq({ lowDb: knobToEqDb(v) })} color="green">LOW</RotaryEncoder>
     </div>);
