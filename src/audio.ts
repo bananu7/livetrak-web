@@ -1,6 +1,7 @@
 import { TimingObject, ITimingObject } from 'timing-object';
 import { setTimingsrc } from 'timingsrc';
 import { AdvancedReverb, createReverb } from './audio/reverb';
+import { STEREO_SIDE_OFFSET_DB, meterHeight } from './audio/meter';
 import {
     BufferEvent, BufferState, StallReport, bufferStep, initialBufferState, isBuffering,
     loadWaitForAllTracks, saveWaitForAllTracks, trackNotReady, wantsPlayback,
@@ -115,7 +116,7 @@ export class AudioSystem {
 
     // A level meter driving the bar(s) rendered by <Meter name={name} stereo={stereo}/>.
     // Stereo splits the signal so each side gets its own analyser; mono uses one analyser,
-    // which downmixes whatever it's given.
+    // which downmixes whatever it's given. The heights are worked out in audio/meter.ts.
     private createMeter(name: string, stereo: boolean): { input: AudioNode, nodes: AudioNode[], stop: () => void } {
         const bars = stereo
             ? [{ id: `meter-${name}-L`, analyser: this.audioContext.createAnalyser() },
@@ -132,21 +133,16 @@ export class AudioSystem {
         }
 
         const dataArray = new Uint8Array(bars[0].analyser.frequencyBinCount);
+        // a side of a stereo meter is shown lower, so that its bars sit where one bar would
+        const offsetDb = stereo ? STEREO_SIDE_OFFSET_DB : 0;
         let frame = 0;
         const calculateVolume = () => {
             for (const { id, analyser } of bars) {
                 analyser.getByteFrequencyData(dataArray);
 
-                let sum = 0;
-                for (const amplitude of dataArray) {
-                    sum += amplitude * amplitude;
-                }
-
-                const volume = Math.sqrt(sum / dataArray.length);
-
                 const meter = document.getElementById(id);
                 if (meter)
-                    meter.style.height = `${Math.min(volume, 100)}%`;
+                    meter.style.height = `${meterHeight(dataArray, offsetDb)}%`;
             }
             frame = requestAnimationFrame(calculateVolume);
         };
