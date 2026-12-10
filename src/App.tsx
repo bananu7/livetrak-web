@@ -6,6 +6,7 @@ import { Login } from './components/Login.tsx'
 import { SessionList } from './components/SessionList.tsx'
 import { Player } from './components/Player.tsx'
 import { Upload } from './components/Upload.tsx'
+import { WorkerStatus } from './components/WorkerStatus.tsx'
 import { AudioSystem } from './audio'
 
 // TODO sound was created twice in debug mode, prolly need to clean up?
@@ -13,7 +14,7 @@ let audioSystem : AudioSystem|null = null;
 
 // The page lives in the URL hash (#/session/12, #/upload), so reloading or
 // sharing a link keeps it and the browser's back button returns to the list.
-type Route = { kind: 'list' } | { kind: 'session', id: number } | { kind: 'upload' };
+type Route = { kind: 'list' } | { kind: 'session', id: number } | { kind: 'upload' } | { kind: 'jobs' };
 
 function routeFromHash(): Route {
     const m = /^#\/session\/(\d+)$/.exec(window.location.hash);
@@ -21,6 +22,8 @@ function routeFromHash(): Route {
         return { kind: 'session', id: Number(m[1]) };
     if (window.location.hash === '#/upload')
         return { kind: 'upload' };
+    if (window.location.hash === '#/admin/jobs')
+        return { kind: 'jobs' };
     return { kind: 'list' };
 }
 
@@ -62,7 +65,7 @@ function App() {
     };
 
     useEffect(() => {
-        if (route.kind !== 'session')
+        if (route.kind === 'list' || route.kind === 'upload')
             document.title = route.kind === 'upload' ? 'Upload - livetrak-web' : 'livetrak-web';
     }, [route]);
 
@@ -93,6 +96,15 @@ function App() {
         );
     }
 
+    if (route.kind === 'jobs' && hasRole(me, 'admin')) {
+        return (
+            <div>
+                <p><a href="#/">◀ Sessions</a></p>
+                <WorkerStatus />
+            </div>
+        );
+    }
+
     if (route.kind !== 'session') {
         return (
             <div>
@@ -101,6 +113,7 @@ function App() {
                     Signed in as <strong>{me.name}</strong> · <button className="link" onClick={logOut}>Sign out</button>
                 </p>
                 {hasRole(me, 'editor') && <p><a href="#/upload">Upload a session</a></p>}
+                {hasRole(me, 'admin') && <p><a href="#/admin/jobs">Analysis worker status</a></p>}
                 <h2>Pick a session:</h2>
                 <SessionList pickSession={pickSession} />
                 <span>Made with ❤️ by <a href="https://github.com/bananu7/livetrak-web">@bananu7</a></span>

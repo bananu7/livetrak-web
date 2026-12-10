@@ -1,0 +1,66 @@
+.workerStatus {
+    min-width: 600px;
+    max-width: 1100px;
+    padding: 30px 50px;
+    text-align: left;
+
+    background-color: #0E395E;
+    box-shadow: 0px 0px 10px 10px rgba(0,0,0,0.3);
+    border-radius: 3px;
+}
+
+.workerStatus h2 {
+    margin-top: 0;
+}
+
+.workerStatus table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+}
+
+.workerStatus table.counts {
+    width: auto;
+}
+
+.workerStatus th,
+.workerStatus td {
+    padding: 3px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    vertical-align: top;
+}
+
+.workerStatus th {
+    font-weight: 600;
+    opacity: 0.7;
+}
+
+.workerStatus .empty,
+.workerStatus .zero {
+    opacity: 0.45;
+}
+
+.workerStatus .running { color: #7ab8ff; }
+.workerStatus .queued { color: #ffcf7a; }
+.workerStatus .done { color: #8fd694; }
+.workerStatus .failed { color: #ff8a8a; }
+.workerStatus .stale { color: #ff8a8a; font-weight: 600; }
+.workerStatus .warning { color: #ffcf7a; }
+
+.workerStatus .jobError summary {
+    cursor: pointer;
+    max-width: 420px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #ff8a8a;
+}
+
+.workerStatus .jobError pre {
+    max-width: 700px;
+    max-height: 300px;
+    overflow: auto;
+    font-size: 0.85em;
+    white-space: pre-wrap;
+}
