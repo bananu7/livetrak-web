@@ -229,6 +229,13 @@ export type Song = {
     fullTakes: number,
     partialTakes: number,
     falseStarts: number,
+    // sessions with any region labelled with the song (full take or not)
+    sessionCount: number,
+    // the recorded date of the latest of those sessions; null if it was never
+    // played, or only in sessions without a date
+    lastPlayedAt: string | null,
+    // when the song was added to the list
+    createdAt: string,
 } & SongMetadata;
 // The original recording of a song. An editor fills it in, usually by picking
 // a MusicBrainz match (GET /api/metadata/search); nothing is set automatically.
@@ -245,6 +252,8 @@ export type SongMetadata = {
     // https://open.spotify.com/track/<id> (or /album/<id>), https://www.youtube.com/watch?v=<id>
     spotifyUrl: string | null,
     youtubeUrl: string | null,
+    // its tempo, typed in by an editor (20..400, 2 decimals); nothing looks it up
+    originalBpm: number | null,
 };
 // GET /api/songs/:id: a song with every take of it and the notes left on them.
 // A take is a region labelled with the song.
@@ -262,6 +271,62 @@ export type SongTake = {
     // someone confirmed the region (a worker guess nobody checked is false)
     confirmed: boolean,
     takeType: TakeType,
+    // `bpm` as a percentage of the song's tempo reference (SongStats.tempoReference),
+    // 1 decimal: 104 = 4% faster. Null without a bpm or a reference.
+    tempoPercent: number | null,
+    // The beat tracker sometimes locks onto half or double the tempo. A take
+    // more than 1.5 times the reference is compared at half its bpm
+    // ('halved'), one under two thirds of it at double ('doubled'); `bpm`
+    // itself is left as measured.
+    tempoFolded: 'halved' | 'doubled' | null,
+    // how steadily it was played; null in a session without a beat map, and
+    // for a take too short to tell (under about 50 beats)
+    tightness: TakeTightness | null,
+};
+// How tight a take is, from the session beat map's beats inside it. The tempo
+// is measured over stretches of 8 beats (single beat intervals are too coarse:
+// beat times come in 23 ms steps); see backend/src/analysis/tightness.ts.
+export type TakeTightness = {
+    // Beat variation: the typical (median) change in tempo from one 8-beat
+    // stretch to the next, in percent of the take's tempo. Lower is steadier.
+    beatVariation: number,
+    // Drift: the tempo of the last third of the take against the first third,
+    // in percent. +3 = ended 3% faster than it started.
+    drift: number,
+    // the tempo of the first and of the last third, BPM
+    startBpm: number,
+    endBpm: number,
+};
+// What the takes' tempo is compared to: the original recording's BPM if the
+// song has one ('original'), else the median BPM of its confirmed full takes
+// ('confirmed-median', over `takes` of them).
+export type TempoReference =
+    | { source: 'original', bpm: number }
+    | { source: 'confirmed-median', bpm: number, takes: number };
+// One session the song was touched in: any region labelled with it counts.
+export type SongSession = {
+    sessionId: number,
+    sessionFolder: string,
+    sessionTitle: string | null,
+    recordedAt: string | null,
+    fullTakes: number,
+    partialTakes: number,
+    falseStarts: number,
+};
+export type SongStats = {
+    // recorded dates of the earliest and the latest session it was touched in;
+    // null if it has no takes in a session with a date
+    firstPlayed: string | null,
+    lastPlayed: string | null,
+    // sessions with any region labelled with the song, dated or not
+    sessionCount: number,
+    fullTakes: number,
+    partialTakes: number,
+    falseStarts: number,
+    // those sessions, oldest first, the ones without a date last
+    sessions: SongSession[],
+    // null when there is neither an original BPM nor a confirmed full take with a tempo
+    tempoReference: TempoReference | null,
 };
 // A note in one of the song's takes: attached to the take's region, or
 // unattached with `atSeconds` inside the take (start <= at < end).
@@ -289,6 +354,8 @@ export type SongDetail = SongMetadata & {
     typicalSeconds: number | null,
     // every take, full or not; newest session first (undated last), then by start
     takes: SongTake[],
+    // worked out from the takes on every read; nothing of it is stored
+    stats: SongStats,
     // in take order, then by time in the take, then oldest first
     sessionNotes: SongNote[],
 };

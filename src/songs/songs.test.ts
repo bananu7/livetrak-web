@@ -7,16 +7,20 @@ import {
 
 const NO_METADATA: SongMetadata = {
     artist: null, release: null, year: null, mbRecordingId: null, mbReleaseId: null,
-    coverUrl: null, spotifyUrl: null, youtubeUrl: null,
+    coverUrl: null, spotifyUrl: null, youtubeUrl: null, originalBpm: null,
 };
 
 const song = (id: number, title: string, regionCount = 0): Song =>
-    ({ id, title, notes: null, regionCount, fullTakes: regionCount, partialTakes: 0, falseStarts: 0, ...NO_METADATA });
+    ({
+        id, title, notes: null, regionCount, fullTakes: regionCount, partialTakes: 0, falseStarts: 0,
+        sessionCount: 0, lastPlayedAt: null, createdAt: '2026-01-01T00:00:00.000Z', ...NO_METADATA,
+    });
 
 function take(regionId: number, extra: Partial<SongTake> = {}): SongTake {
     return {
         regionId, sessionId: 1, sessionFolder: '261206_104345', sessionTitle: null, recordedAt: null,
-        startSeconds: 0, endSeconds: 60, bpm: null, source: 'auto', confirmed: false, takeType: 'full', ...extra,
+        startSeconds: 0, endSeconds: 60, bpm: null, source: 'auto', confirmed: false, takeType: 'full',
+        tempoPercent: null, tempoFolded: null, tightness: null, ...extra,
     };
 }
 
@@ -86,7 +90,10 @@ describe('songs', () => {
     it('names sessions and finds takes', () => {
         expect(sessionName(take(1))).toBe('261206_104345');
         expect(sessionName(take(1, { sessionTitle: 'Friday' }))).toBe('Friday');
-        const detail: SongDetail = { ...NO_METADATA, id: 1, title: 'A', notes: null, typicalSeconds: 60, takes: [take(1), take(2, { startSeconds: 90 })], sessionNotes: [] };
+        const detail: SongDetail = {
+            ...NO_METADATA, id: 1, title: 'A', notes: null, typicalSeconds: 60, takes: [take(1), take(2, { startSeconds: 90 })], sessionNotes: [],
+            stats: { firstPlayed: null, lastPlayed: null, sessionCount: 1, fullTakes: 2, partialTakes: 0, falseStarts: 0, sessions: [], tempoReference: null },
+        };
         expect(takeOf(detail, note(1, 2))?.startSeconds).toBe(90);
         expect(takeOf(detail, note(1, 3))).toBeUndefined();
         expect(sessionHref(12)).toBe('#/session/12');

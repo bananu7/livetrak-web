@@ -6,8 +6,11 @@ import { normalizeSpotifyUrl, normalizeYoutubeUrl } from '../metadata/links.js';
 import type { Fields } from './input.js';
 
 export const SONG_METADATA_FIELDS = [
-    'artist', 'release', 'year', 'mbRecordingId', 'mbReleaseId', 'spotifyUrl', 'youtubeUrl',
+    'artist', 'release', 'year', 'mbRecordingId', 'mbReleaseId', 'spotifyUrl', 'youtubeUrl', 'originalBpm',
 ];
+
+// the range the original BPM is kept in (the same as the column's check)
+export const ORIGINAL_BPM_MIN = 20, ORIGINAL_BPM_MAX = 400;
 
 export type SongMetadataValues = {
     artist?: string | null,
@@ -17,6 +20,7 @@ export type SongMetadataValues = {
     mbReleaseId?: string | null,
     spotifyUrl?: string | null,
     youtubeUrl?: string | null,
+    originalBpm?: number | null,
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,6 +43,16 @@ export function songMetadataFields(f: Fields): SongMetadataValues {
             out.year = v;
         else
             f.errors.push('year: expected a year, 1000..2100, or null');
+    }
+
+    if (f.has('originalBpm')) {
+        const v = f.raw('originalBpm');
+        if (v === null)
+            out.originalBpm = null;
+        else if (typeof v === 'number' && v >= ORIGINAL_BPM_MIN && v <= ORIGINAL_BPM_MAX)
+            out.originalBpm = Math.round(v * 100) / 100;
+        else
+            f.errors.push(`originalBpm: expected a tempo in BPM, ${ORIGINAL_BPM_MIN}..${ORIGINAL_BPM_MAX}, or null`);
     }
 
     for (const key of ['mbRecordingId', 'mbReleaseId'] as const) {

@@ -343,3 +343,251 @@ p.empty {
     font-size: 0.85em;
     opacity: 0.75;
 }
+
+/* Stats on the song page: tiles, the session timeline and the charts.
+   One surface (the page's dark blue), so the colours below are picked for it:
+   the two series colours pass the dataviz palette checks against #0E395E. */
+.songPage {
+    --viz-surface: #0E395E;
+    --viz-series-1: #338ced;
+    --viz-series-2: #e76624;
+    --viz-text: rgba(255, 255, 255, 0.87);
+    --viz-text-secondary: rgba(255, 255, 255, 0.7);
+    --viz-grid: rgba(255, 255, 255, 0.1);
+    --viz-axis: rgba(255, 255, 255, 0.3);
+}
+
+.statTiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 36px;
+    margin: 0 0 16px;
+}
+
+.statTiles dt {
+    font-size: 0.85em;
+    color: var(--viz-text-secondary);
+}
+
+.statTiles dd {
+    margin: 0;
+    font-size: 1.5em;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.statTiles dd.statNote {
+    font-size: 0.85em;
+    font-weight: 400;
+    color: var(--viz-text-secondary);
+}
+
+.songPage .statReference {
+    margin: 0 0 12px;
+    font-size: 0.9em;
+    color: var(--viz-text-secondary);
+}
+
+.songCharts {
+    margin-bottom: 10px;
+}
+
+.songChart {
+    margin: 0 0 14px;
+    min-width: 0;
+}
+
+.songChart figcaption strong {
+    font-weight: 600;
+    margin-right: 10px;
+}
+
+.songChart .chartHint,
+.songChart .chartNote,
+.songChart .chartLegend {
+    font-size: 0.85em;
+    color: var(--viz-text-secondary);
+}
+
+.songChart .chartNote {
+    margin: 4px 0 0;
+}
+
+.songChart .chartLegend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    margin-top: 2px;
+}
+
+.songChart .chartLegend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.songChart .chartFrame {
+    position: relative;
+    margin-top: 4px;
+}
+
+.songChart svg {
+    display: block;
+    overflow: visible;
+}
+
+.songChart text {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    fill: var(--viz-text-secondary);
+}
+
+.songChart .grid {
+    stroke: var(--viz-grid);
+    stroke-width: 1;
+}
+
+.songChart .axisLine,
+.songChart .baseline {
+    stroke: var(--viz-axis);
+    stroke-width: 1;
+}
+
+.songChart .baseline {
+    stroke: rgba(255, 255, 255, 0.5);
+}
+
+.songChart .medianLine {
+    fill: none;
+    stroke: var(--viz-series-2);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+/* a take: filled, with a ring in the surface colour so that overlapping dots
+   and the median line under them stay apart */
+.songChart .dot {
+    fill: var(--viz-series-1);
+    stroke: var(--viz-surface);
+    stroke-width: 2;
+}
+
+/* a partial take or false start: the same colour as a ring */
+.songChart .dot.hollow {
+    fill: var(--viz-surface);
+    stroke: var(--viz-series-1);
+}
+
+.songChart .dot.active {
+    fill: #84b9f3;
+}
+
+.songChart .dot.hollow.active {
+    fill: var(--viz-surface);
+    stroke: #84b9f3;
+}
+
+.songChart .hit {
+    fill: transparent;
+}
+
+.songChart a {
+    cursor: pointer;
+    outline: none;
+}
+
+.songChart a:focus-visible .hit {
+    stroke: var(--viz-text);
+    stroke-width: 1.5;
+}
+
+.chartTip {
+    position: absolute;
+    z-index: 2;
+    transform: translate(-50%, calc(-100% - 12px));
+    padding: 6px 10px;
+    font-size: 0.8em;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--viz-text-secondary);
+    background: #0a2238;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+}
+
+.chartTip.left {
+    transform: translate(-12px, calc(-100% - 12px));
+}
+
+.chartTip.right {
+    transform: translate(calc(-100% + 12px), calc(-100% - 12px));
+}
+
+.chartTip .tipValue {
+    font-size: 1.2em;
+    font-weight: 600;
+    color: var(--viz-text);
+}
+
+/* The overview above the song list */
+.songsOverview {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px 32px;
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto 24px;
+    text-align: left;
+}
+
+.songsOverview h3 {
+    margin: 0 0 4px;
+    font-size: 1em;
+}
+
+.songsOverview ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.songsOverview li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 0.9em;
+}
+
+.songsOverview li a {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #76a4cd;
+}
+
+.songsOverview li span {
+    flex: none;
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+}
+
+.songEditor .tapTempo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.songEditor .tapTempo input {
+    width: 90px;
+}
+
+.songEditor .tapTempo .hint {
+    margin: 0;
+}

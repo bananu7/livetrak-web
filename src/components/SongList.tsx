@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Song } from '../../backend/src/api/types'
 import { listSongs } from '../api'
-import { shortTakesLabel, sortSongs, takeCountLabel } from '../songs/songs'
+import { formatDay, shortTakesLabel, sortSongs, takeCountLabel } from '../songs/songs'
+import { agoLabel, songsOverview } from '../songs/stats'
 import './FolderList.css'
 import './Songs.css'
 
@@ -27,7 +28,30 @@ export function SongList(props: SongListProps) {
     if (songs.length === 0)
         return <p className="empty">No songs yet. Label a region in a session to add one.</p>;
 
-    return (
+    const now = Date.now();
+    const overview = songsOverview(songs, now);
+    const column = (title: string, list: Song[], value: (s: Song) => string, empty: string) =>
+        <section>
+            <h3>{title}</h3>
+            {list.length === 0 ? <p className="empty">{empty}</p> :
+                <ol>
+                    {list.map(s =>
+                        <li key={s.id}>
+                            <a href={`#/song/${s.id}`}>{s.title}</a>
+                            <span>{value(s)}</span>
+                        </li>
+                    )}
+                </ol>}
+        </section>;
+
+    return (<>
+        <div className="songsOverview">
+            {column('Most played', overview.mostPlayed, s => takeCountLabel(s.fullTakes), 'No full takes yet.')}
+            {column('Recently added', overview.recentlyAdded, s => formatDay(s.createdAt) ?? '', 'No songs yet.')}
+            {column('Not played for a while', overview.notPlayedLately,
+                s => s.lastPlayedAt === null ? '' : agoLabel(new Date(s.lastPlayedAt).getTime(), now),
+                'Everything was played in the last two months.')}
+        </div>
         <ul className="folderList songList">
             {songs.map(s =>
                 <li onClick={() => props.pickSong(s.id)} key={s.id}>
@@ -42,5 +66,5 @@ export function SongList(props: SongListProps) {
                 </li>
             )}
         </ul>
-    );
+    </>);
 }

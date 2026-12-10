@@ -9,18 +9,25 @@ import type { Database } from './schema.js';
 
 export const SONG_METADATA_COLUMNS = [
     'songs.artist', 'songs.release', 'songs.year', 'songs.mbRecordingId', 'songs.mbReleaseId',
-    'songs.coverFile', 'songs.spotifyUrl', 'songs.youtubeUrl',
+    'songs.coverFile', 'songs.spotifyUrl', 'songs.youtubeUrl', 'songs.originalBpm',
 ] as const;
 
-// every song with how many regions are labelled with it, in all and by take type
+// Every song with how many regions are labelled with it, in all and by take
+// type, and in how many sessions and when last. Regions and sessions only: no
+// analysis rows (beat maps) are read here, so the song list and the song
+// dropdowns stay cheap.
 export function songQuery(db: Kysely<Database>) {
     return db.selectFrom('songs')
         // a rejected region can't hold a song label (check constraint); said here too
         .leftJoin('regions', join => join.onRef('regions.songId', '=', 'songs.id').on('regions.rejectedAt', 'is', null))
-        .select(['songs.id', 'songs.title', 'songs.notes', ...SONG_METADATA_COLUMNS])
+        .leftJoin('sessions', 'sessions.id', 'regions.sessionId')
+        .select(['songs.id', 'songs.title', 'songs.notes', 'songs.createdAt', ...SONG_METADATA_COLUMNS])
         .leftJoin(songLengths('lengths'), 'lengths.songId', 'songs.id')
         .select(eb => [
             eb.fn.count<string>('regions.id').as('regionCount'),
+            // sessions with any region labelled with the song, and the latest of them
+            eb.fn.count<string>('regions.sessionId').distinct().as('sessionCount'),
+            eb.fn.max('sessions.recordedAt').as('lastPlayedAt'),
             // by take type (analysis/takeType.ts)
             eb.fn.count<string>('regions.id').filterWhere(takeType('regions', 'lengths'), '=', 'full').as('fullTakes'),
             eb.fn.count<string>('regions.id').filterWhere(takeType('regions', 'lengths'), '=', 'partial').as('partialTakes'),
@@ -39,6 +46,7 @@ type MetadataRow = {
     coverFile: string | null,
     spotifyUrl: string | null,
     youtubeUrl: string | null,
+    originalBpm: number | null,
 };
 
 // The cover's URL carries the file's random name as a version, so a new cover
@@ -58,12 +66,14 @@ export function songMetadata(r: MetadataRow): SongMetadata {
         coverUrl: coverUrl(r.id, r.coverFile),
         spotifyUrl: r.spotifyUrl,
         youtubeUrl: r.youtubeUrl,
+        originalBpm: r.originalBpm,
     };
 }
 
 type Count = string | number;
 type SongRow = MetadataRow & {
-    title: string, notes: string | null,
+    title: string, notes: string | null, createdAt: Date | string,
+    sessionCount: Count, lastPlayedAt: Date | string | null,
     regionCount: Count, fullTakes: Count, partialTakes: Count, falseStarts: Count,
 };
 
@@ -72,6 +82,9 @@ export function toSong(r: SongRow): Song {
         id: r.id, title: r.title, notes: r.notes,
         regionCount: Number(r.regionCount),
         fullTakes: Number(r.fullTakes), partialTakes: Number(r.partialTakes), falseStarts: Number(r.falseStarts),
+        sessionCount: Number(r.sessionCount),
+        lastPlayedAt: r.lastPlayedAt === null ? null : new Date(r.lastPlayedAt).toISOString(),
+        createdAt: new Date(r.createdAt).toISOString(),
         ...songMetadata(r),
     };
 }

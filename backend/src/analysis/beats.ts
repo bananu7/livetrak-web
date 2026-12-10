@@ -51,7 +51,8 @@ export function regionBpm(region: string): RawBuilder<number | null> {
 
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 
-function beatList(data: unknown): number[] {
+// the beat times in a `beats` (or old `tempo`) row's data, ascending; [] if it has none
+export function beatList(data: unknown): number[] {
     const beats = ((typeof data === 'object' && data !== null ? data : {}) as { beats?: unknown }).beats;
     return Array.isArray(beats) ? beats.filter(finite).sort((a, b) => a - b) : [];
 }
