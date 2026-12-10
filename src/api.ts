@@ -4,7 +4,7 @@
 
 import type {
     JobsOverview, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionRegion, SessionSummary, SessionTrack, Song, SongInput,
-    TrackListPut, UploadBatch, UploadDeclaration,
+    SongDetail, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
 export type Role = 'listener' | 'editor' | 'admin';
@@ -96,6 +96,11 @@ export function getSession(id: number): Promise<SessionDetail> {
 
 export function listSongs(): Promise<Song[]> {
     return request('/api/songs');
+}
+
+// a song with its takes across sessions and the notes in them
+export function getSong(id: number): Promise<SongDetail> {
+    return request(`/api/songs/${id}`);
 }
 
 export function createSong(title: string): Promise<Song> {

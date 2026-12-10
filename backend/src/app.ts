@@ -5,12 +5,14 @@ import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edit.js';
 import { meRoutes } from './routes/me.js';
 import { sessionRoutes } from './routes/sessions.js';
+import { songRoutes } from './routes/songs.js';
 import { uploadRoutes } from './routes/uploads.js';
 
 // Route modules, one per area. Each registers its own paths under /api.
 const routes: RouteModule[] = [
     meRoutes,
     sessionRoutes,
+    songRoutes,
     editRoutes,
     uploadRoutes,
     adminRoutes,
