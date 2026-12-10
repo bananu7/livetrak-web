@@ -18,6 +18,10 @@ export type SongBarProps = {
     draft: Bounds | null,
     // saving a dragged edge failed
     dragError: string | null,
+    // a dragged edge is being saved; a draft with dragError and no save in flight failed and is unsaved
+    savingEdge: boolean,
+    onSaveEdge: () => void,
+    onDiscardEdge: () => void,
     projectTime: number,
     onEdit: () => void,
     onDone: () => void,
@@ -141,6 +145,9 @@ export function SongBar(props: SongBarProps) {
     };
 
     const bounds = props.draft ?? r;
+    // dragged edges that didn't reach the server: nothing else until they are saved or dropped
+    const unsavedEdge = props.draft !== null && props.dragError !== null && !props.savingEdge;
+    const edgeBusy = props.savingEdge || unsavedEdge;
     const times = <span className="songTimes">{formatProjectTime(bounds.startSeconds)} – {formatProjectTime(bounds.endSeconds)}</span>;
     // a worker's guess with a song on it can be accepted as it is
     const suggested = isUnreviewed(r) && r.songTitle !== null;
@@ -167,16 +174,19 @@ export function SongBar(props: SongBarProps) {
                     </form>
                     {times}
                     <span className="spacer" />
-                    <button className="btn" disabled={busy || !(pendingSplit || canSplit(r, props.projectTime))} onClick={split}>
+                    <button className="btn" disabled={busy || edgeBusy || !(pendingSplit || canSplit(r, props.projectTime))} onClick={split}>
                         {pendingSplit ? 'Finish the split' : 'Split at playhead'}
                     </button>
-                    <button className="btn" disabled={busy || !next} onClick={merge}>Merge with next</button>
-                    <button className="btn" disabled={busy} onClick={reject}
+                    <button className="btn" disabled={busy || edgeBusy || !next} onClick={merge}>Merge with next</button>
+                    <button className="btn" disabled={busy || edgeBusy} onClick={reject}
                         title="A jam, noodling, talking or tuning: hide it and don't suggest it again">Not a song</button>
-                    <button className="btn danger" disabled={busy} onClick={remove}
+                    <button className="btn danger" disabled={busy || edgeBusy} onClick={remove}
                         title="A region made by mistake: remove it for good">Delete</button>
-                    {suggested && <button className="btn" disabled={busy} onClick={confirm}>Looks right</button>}
-                    <button className="btn primary" disabled={busy} onClick={props.onDone}>Done</button>
+                    {suggested && <button className="btn" disabled={busy || edgeBusy} onClick={confirm}>Looks right</button>}
+                    <button className="btn primary" disabled={busy || edgeBusy} onClick={props.onDone}
+                        title={unsavedEdge ? 'The new edges are not saved yet: save them again or discard the change' : undefined}>
+                        {props.savingEdge ? 'Saving…' : 'Done'}
+                    </button>
                 </>
                 : <>
                     <span className="reviewState"><span className="unreviewedDot" />{suggested ? 'Suggested' : 'Not reviewed'}</span>
@@ -186,7 +196,13 @@ export function SongBar(props: SongBarProps) {
                     <button className="btn" disabled={busy} onClick={props.onEdit}>Edit</button>
                     {suggested && <button className="btn primary" disabled={busy} onClick={confirm}>Looks right</button>}
                 </>}
-            {(error ?? props.dragError) && <div className="songBarError">{error ?? props.dragError}</div>}
+            {(error ?? props.dragError) && <div className="songBarError">
+                <span>{error ?? props.dragError}</span>
+                {unsavedEdge && error === null && <>
+                    <button className="btn" onClick={props.onSaveEdge}>Save again</button>
+                    <button className="btn" onClick={props.onDiscardEdge}>Discard the change</button>
+                </>}
+            </div>}
         </div>
     );
 }

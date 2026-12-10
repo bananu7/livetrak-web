@@ -79,6 +79,9 @@ export function Player(props: PlayerProps) {
     const draftRef = useRef(draft);
     draftRef.current = draft;
     const [dragError, setDragError] = useState<string | null>(null);
+    // a dragged edge's save is in flight; edgeSave numbers the saves
+    const [savingEdge, setSavingEdge] = useState(false);
+    const edgeSave = useRef(0);
     // finer waveforms for the song view, by track file; loaded the first
     // time a song is shown
     const [fullPeaks, setFullPeaks] = useState<{ sessionId: number, peaks: Map<string, Peaks> } | null>(null);
@@ -419,8 +422,11 @@ export function Player(props: PlayerProps) {
     // editing, picking another song only switches which one is edited.
     const selectRegion = (r: SessionRegion) => {
         setSelectedRegionId(r.id);
+        // an edge save still in flight finishes on its own; only its outcome's display is dropped
+        edgeSave.current++;
         setDraft(null);
         setDragError(null);
+        setSavingEdge(false);
         if (editing)
             return;
         setZoomed(true);
@@ -519,21 +525,39 @@ export function Player(props: PlayerProps) {
         setDraft({ regionId: selectedRegion.id, bounds });
     };
 
+    const discardSongEdge = () => {
+        edgeSave.current++;
+        setDraft(null);
+        setDragError(null);
+        setSavingEdge(false);
+    };
+
+    // Releasing an edge saves it. Until the save has answered, the dragged
+    // edges stay on screen and "Done" waits; if it fails they stay too, with
+    // the error, to be saved again or discarded: they are what the person
+    // wants, and snapping back would look like it had been saved and undone.
     const commitSongEdge = async () => {
         const d = draftRef.current;
         const r = d ? regions.find(x => x.id === d.regionId) : undefined;
         if (!d || !r || (d.bounds.startSeconds === r.startSeconds && d.bounds.endSeconds === r.endSeconds)) {
-            setDraft(null);
+            discardSongEdge();
             return;
         }
+        // a later drag (or a discard) outdates this save's outcome
+        const turn = ++edgeSave.current;
         setDragError(null);
+        setSavingEdge(true);
         try {
             const saved = await patchRegion(r.id, d.bounds);
             setRegions(rs => upsertRegion(rs, saved));
+            if (turn === edgeSave.current)
+                setDraft(null);
         } catch (e) {
-            setDragError(e instanceof Error ? e.message : String(e));
+            if (turn === edgeSave.current)
+                setDragError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
         } finally {
-            setDraft(null);
+            if (turn === edgeSave.current)
+                setSavingEdge(false);
         }
     };
 
@@ -675,9 +699,12 @@ export function Player(props: PlayerProps) {
                     editing={editing}
                     draft={draft?.regionId === selectedRegion.id ? draft.bounds : null}
                     dragError={dragError}
+                    savingEdge={savingEdge}
+                    onSaveEdge={commitSongEdge}
+                    onDiscardEdge={discardSongEdge}
                     projectTime={displayedProjectTime}
                     onEdit={() => { setEditingSong(true); setZoomed(true); }}
-                    onDone={() => { setEditingSong(false); setDragError(null); }}
+                    onDone={() => { setEditingSong(false); discardSongEdge(); }}
                     onSelect={selectRegionId}
                     onRegionSaved={r => setRegions(rs => upsertRegion(rs, r))}
                     onRegionDeleted={id => { setRegions(rs => rs.filter(r => r.id !== id)); if (id === selectedRegionId) selectRegionId(null); }}
