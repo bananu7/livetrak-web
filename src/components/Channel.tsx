@@ -48,7 +48,7 @@ export function Channel(props: ChannelProps) {
     return (
         <div className="channelWrapper">
         <div className="channel">
-            <ChannelStrip controller={props.controller} />
+            <ChannelStrip controller={props.controller} stereo={props.stereo} />
             <div className={"recPlayWrapper"}><div className={"statusLamp " + statusClass} role="img" aria-label={`Status: ${props.status}`}/>ERR / PLAY</div>
             <div style={{width: '100%'}}>
                 <SoloButton soloed={soloed} onClick={soloClick} />
