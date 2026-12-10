@@ -3,7 +3,7 @@ import type { SessionSummary } from '../../backend/src/api/types'
 const pad = (n: number) => String(n).padStart(2, '0');
 
 // "2026-12-06" in the browser's time zone; null if undated
-export function recordedDate(s: SessionSummary): string | null {
+export function recordedDate(s: Pick<SessionSummary, 'recordedAt'>): string | null {
     if (!s.recordedAt)
         return null;
     const d = new Date(s.recordedAt);

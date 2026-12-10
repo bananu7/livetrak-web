@@ -98,7 +98,12 @@ function App() {
         return <span>Creating audio system...</span>;
 
     if (route.kind === 'session')
-        return (<Player key={route.id} me={me} audioSystem={audioSystem} sessionId={route.id} startAt={route.at} />);
+        return (
+            <div className="shell">
+                <AppHeader me={me} page="sessions" onSignOut={logOut} />
+                <Player key={route.id} me={me} audioSystem={audioSystem} sessionId={route.id} startAt={route.at} />
+            </div>
+        );
 
     let page: HeaderPage = 'sessions';
     let content;

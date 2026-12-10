@@ -322,3 +322,73 @@
     transform: translateX(-50%);
     color: #777;
 }
+
+/* Notes at a time, on the marker row */
+.timeline .noteFlag {
+    position: absolute;
+    top: 8px;
+    width: 12px;
+    height: 16px;
+    margin-left: -1px;
+    border-left: 2px solid #76a4cd;
+    cursor: pointer;
+    z-index: 1;
+}
+
+.timeline .noteFlag::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 10px;
+    height: 8px;
+    background: #76a4cd;
+    clip-path: polygon(0 0, 100% 0, 75% 50%, 100% 100%, 0 100%);
+}
+
+/* Edit mode: what's outside the song is dimmed, its edges get handles */
+.timeline .editDim {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    z-index: 1;
+}
+
+.timeline .edgeHandle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 24px;
+    margin-left: -12px;
+    cursor: ew-resize;
+    touch-action: none;
+    z-index: 2;
+}
+
+.timeline .edgeHandle::before {
+    content: "";
+    position: absolute;
+    left: 11px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #fff;
+}
+
+.timeline .edgeHandle .grip {
+    position: absolute;
+    left: 7px;
+    top: calc(50% - 18px);
+    width: 10px;
+    height: 36px;
+    border-radius: 3px;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.timeline .edgeHandle:hover .grip,
+.timeline .edgeHandle.dragging .grip {
+    background: #76a4cd;
+}
