@@ -21,8 +21,9 @@ The backend enqueues this job after an upload, with priority 10. The backfill en
    2. The curve is converted to dB and smoothed over 4 s.
    3. The threshold sits halfway between the session's noise floor (10th percentile) and its loud level (90th percentile).
    4. Gaps under 8 s are merged, and spans under 45 s are dropped.
-   5. Each boundary snaps to a Zoom marker within 3 s.
-   6. Confidence = 0.6 × contrast + 0.4 × edge cleanliness. The docstring of `segment.confidence` explains both terms.
+   5. Spans longer than 7 minutes are re-split on the drum tracks alone. This happens when songs are played back to back and guitars or talking in between keep the combined level up. The drums count as playing within 12 dB of the session's loud drum level (90th percentile), and drum gaps under 5 s stay inside a song. A drum run too short to be a song joins a neighbour within 20 s; otherwise it's left in the drumless stretch around it. A drumless stretch of a minute or more becomes a region of its own, at 0.7× confidence so it gets reviewed early. Shorter drumless stretches are the gaps between songs and are left out. Spans up to 7 minutes are never split, so a song with a quiet breakdown stays whole.
+   6. Each boundary snaps to a Zoom marker within 3 s.
+   7. Confidence = 0.6 × contrast + 0.4 × edge cleanliness. The docstring of `segment.confidence` explains both terms. For pieces cut out in step 5, it's measured on the drum level, because the combined level stays up between back-to-back songs.
 3. **Tempo.** `librosa.beat.beat_track` runs on a mix of the region's drum tracks, or all tracks if no drum tracks are found. Only the region's span is decoded (at 22.05 kHz), capped at the first 5 minutes.
 4. **Completion marker.** The job writes an `analysis-run` row for the session.
 
@@ -105,7 +106,7 @@ uv pip install --index-url https://pypi.org/simple --require-hashes -r requireme
 The tests need ffmpeg but no database; the pipeline tests use an in-memory `FakeStore` (`tests/fakes.py`):
 
 - `test_peaks.py`: the byte format and both resolutions, checked against golden files written by the old TypeScript code. `tests/golden_input.py` explains how to regenerate them.
-- `test_segment.py`: segmentation on synthetic level curves (gaps, short spans, markers, confidence, drum names).
+- `test_segment.py`: segmentation on synthetic level curves (gaps, short spans, markers, confidence, drum names, re-splitting long spans on the drums).
 - `test_pipeline.py`: a synthetic three-track session, encoded to m4a, through the whole job, including re-runs alongside manual and confirmed regions.
 - `test_main.py`: job outcome → complete, fail or release.
 

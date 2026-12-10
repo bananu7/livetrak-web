@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionRegion } from '../../backend/src/api/types';
-import { canSplit, findSong, formatBpm, isUnreviewed, newRegionBounds, regionAt, regionLabel, upsertRegion } from './regions';
+import { canSplit, findSong, formatBpm, isUnreviewed, newRegionBounds, nextRegion, regionAt, regionLabel, upsertRegion } from './regions';
 
 function region(id: number, startSeconds: number, endSeconds: number, extra: Partial<SessionRegion> = {}): SessionRegion {
     return {
@@ -49,6 +49,13 @@ describe('regions', () => {
         expect(canSplit(region(1, 10, 100), 10.5)).toBe(false);
         expect(canSplit(region(1, 10, 100), 99.5)).toBe(false);
         expect(canSplit(region(1, 10, 100), 150)).toBe(false);
+    });
+
+    it('finds the region to merge with', () => {
+        const rs = [region(1, 10, 100), region(2, 110, 200), region(3, 500, 600)];
+        expect(nextRegion(rs, rs[0])?.id).toBe(2);
+        expect(nextRegion(rs, rs[1])).toBeNull(); // 300 s later: another song
+        expect(nextRegion(rs, rs[2])).toBeNull();
     });
 
     it('matches song titles loosely', () => {

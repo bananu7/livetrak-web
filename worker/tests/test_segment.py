@@ -134,3 +134,59 @@ def test_params_are_tunable() -> None:
     levels = curve((60, QUIET), (30, LOUD), (60, QUIET))
     assert segment(levels) == []
     assert len(segment(levels, params=Params(min_span_seconds=20))) == 1
+
+
+# --- step 5: over-long spans re-split on the drums ------------------------------
+# Songs back to back with the guitars noodling in between: the combined level
+# never drops, only the drums do.
+
+DRUMS_ON, DRUMS_OFF = -20.0, -45.0
+
+
+def back_to_back(*parts: tuple[float, bool]) -> tuple[np.ndarray, np.ndarray]:
+    """(seconds, drums playing?) pieces inside one loud stretch, with silence around it."""
+    combined = curve((60, QUIET), *[(sec, LOUD) for sec, _ in parts], (60, QUIET), seed=1)
+    drums = curve((60, -70.0), *[(sec, DRUMS_ON if on else DRUMS_OFF) for sec, on in parts], (60, -70.0), seed=2)
+    return combined, drums
+
+
+def test_back_to_back_songs_split_where_the_drums_stop() -> None:
+    combined, drums = back_to_back((240, True), (20, False), (200, True), (15, False), (260, True))
+    assert len(segment(combined)) == 1  # one 12-minute span without the drums
+    spans = segment(combined, drum_levels_db=drums)
+    assert approx(spans) == [
+        pytest.approx((60, 300), abs=3), pytest.approx((320, 520), abs=3), pytest.approx((535, 795), abs=3),
+    ]
+    assert all(s.confidence > 0.6 for s in spans)
+
+
+def test_a_song_of_plausible_length_is_not_split() -> None:
+    # a 6-minute song whose drums stop for a 20 s breakdown stays whole
+    combined, drums = back_to_back((170, True), (20, False), (170, True))
+    assert len(segment(combined, drum_levels_db=drums)) == 1
+
+
+def test_a_drumless_section_is_its_own_less_confident_region() -> None:
+    combined, drums = back_to_back((240, True), (10, False), (150, False), (240, True))
+    spans = segment(combined, drum_levels_db=drums)
+    assert approx(spans) == [
+        pytest.approx((60, 300), abs=3), pytest.approx((300, 460), abs=3), pytest.approx((460, 700), abs=3),
+    ]
+    assert spans[1].confidence < min(spans[0].confidence, spans[2].confidence)
+
+
+def test_a_short_drum_run_joins_a_close_song_but_not_a_far_one() -> None:
+    # 30 s of drums 10 s after a song: part of it (an ending); one alone in a
+    # long drumless stretch stays in that stretch
+    combined, drums = back_to_back((240, True), (10, False), (30, True), (100, False), (30, True), (100, False),
+                                   (240, True))
+    spans = segment(combined, drum_levels_db=drums)
+    assert approx(spans) == [
+        pytest.approx((60, 340), abs=3), pytest.approx((340, 570), abs=3), pytest.approx((570, 810), abs=3),
+    ]
+
+
+def test_no_drums_at_all_leaves_long_spans_whole() -> None:
+    combined, _ = back_to_back((240, True), (20, False), (240, True))
+    spans = segment(combined, drum_levels_db=np.full(len(combined), -80.0))
+    assert len(spans) == 1

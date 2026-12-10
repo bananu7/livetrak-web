@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import type { SessionRegion, Song } from '../../backend/src/api/types';
 import { createRegion, createSong, deleteRegion, patchRegion } from '../api';
 import { formatProjectTime } from '../zoom/formatProjectTime';
-import { canSplit, findSong, formatBpm, regionAt, isUnreviewed, newRegionBounds, regionLabel } from '../regions/regions';
+import { canSplit, findSong, formatBpm, nextRegion, regionAt, isUnreviewed, newRegionBounds, regionLabel } from '../regions/regions';
 import './RegionPanel.css';
 
 export type RegionPanelProps = {
@@ -98,6 +98,24 @@ export function RegionPanel(props: RegionPanelProps) {
         });
     };
 
+    // One song detected as two: stretch this region over the next one and
+    // drop that. A label on either survives (this one's if both have one).
+    const next = r ? nextRegion(props.regions, r) : null;
+    const merge = () => {
+        if (!r || !next)
+            return;
+        run(async () => {
+            const songId = r.songId ?? next.songId;
+            props.onRegionSaved(await patchRegion(r.id, {
+                endSeconds: Math.max(r.endSeconds, next.endSeconds),
+                ...(songId !== r.songId ? { songId } : {}),
+            }));
+            await deleteRegion(next.id);
+            props.onRegionDeleted(next.id);
+            props.onSelect(r.id);
+        });
+    };
+
     const remove = () => {
         if (!r || !window.confirm(`Delete the region "${regionLabel(r)}" (${formatProjectTime(r.startSeconds)})?`))
             return;
@@ -155,6 +173,9 @@ export function RegionPanel(props: RegionPanelProps) {
                                 title="Move the start to the playhead">Start ← {formatProjectTime(t)}</button>
                             <button disabled={busy || t <= r.startSeconds || round(t) === r.endSeconds} onClick={() => patch(r.id, { endSeconds: round(t) })}
                                 title="Move the end to the playhead">End ← {formatProjectTime(t)}</button>
+                            {next &&
+                                <button disabled={busy} onClick={merge}
+                                    title={`One song, not two: extend this region over "${regionLabel(next)}" (${formatProjectTime(next.startSeconds)})`}>Merge with next</button>}
                             {isUnreviewed(r) &&
                                 <button disabled={busy} onClick={() => patch(r.id, { confirm: true })}>Looks right</button>}
                             <button disabled={busy} className="danger" onClick={remove}>Delete</button>

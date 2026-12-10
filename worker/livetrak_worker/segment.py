@@ -17,7 +17,14 @@ Pipeline (see `segment`):
     (percentiles, so it adapts to gain and how loud the band is that day);
  4. active spans; merge gaps < 8 s (a break or a quiet bar inside a song);
     drop spans < 45 s (a riff, a sound check, a tuning burst);
- 5. snap each boundary to a Zoom marker within 3 s - someone pressed the
+ 5. re-split spans longer than any plausible song (7 min) on drum activity:
+    songs played back to back, with guitars noodling or people talking in
+    between, keep the combined level up, but the drums stop between songs.
+    Inside such a span, runs where the drums play (relative to the
+    session's own loud drum level) become the songs; a drumless stretch of
+    a minute or more becomes a region of its own (a quiet song, working
+    out a part), with lower confidence so it gets reviewed first;
+ 6. snap each boundary to a Zoom marker within 3 s - someone pressed the
     marker button at that moment, which beats our half-second frames.
 """
 
@@ -58,6 +65,18 @@ class Params:
     edge_seconds: float = 5.0
     # a span this many dB above its surroundings gets the full contrast score
     contrast_full_db: float = 20.0
+    # re-splitting over-long spans on the drums (step 5)
+    max_song_seconds: float = 420.0
+    drum_smooth_seconds: float = 2.0
+    # drums count as playing within this many dB of the session's loud drum level (p90)
+    drum_on_below_loud_db: float = 12.0
+    # drum gaps shorter than this stay inside a song (a stop, a fill-less bar)
+    drum_gap_seconds: float = 5.0
+    # a drum run too short to be a song joins a neighbour this close
+    drum_join_seconds: float = 20.0
+    min_drumless_seconds: float = 60.0
+    # confidence factor for drumless sections
+    drumless_confidence: float = 0.7
 
 
 @dataclass(frozen=True)
@@ -128,8 +147,86 @@ def snap(t: float, markers: Sequence[float], within: float) -> tuple[float, bool
     return (float(m), True) if abs(m - t) <= within else (t, False)
 
 
-def segment(levels_db: np.ndarray, markers: Sequence[float] = (), params: Params = Params()) -> list[Span]:
-    """Proposes song spans from a combined level curve (dBFS per frame)."""
+@dataclass(frozen=True)
+class DrumCurve:
+    """The drum tracks' level alone, for step 5."""
+    raw: np.ndarray
+    # per frame: are the drums playing?
+    on: np.ndarray
+    threshold: float
+    floor: float
+
+
+def drum_curve(drum_levels_db: np.ndarray, n: int, p: Params) -> DrumCurve | None:
+    """None if the drums never stand out from their own floor (not playing, or not miked)."""
+    raw = np.full(n, SILENCE_DB)
+    m = min(n, len(drum_levels_db))
+    raw[:m] = np.asarray(drum_levels_db, dtype=np.float64)[:m]
+    sm = smooth(raw, max(1, round(p.drum_smooth_seconds / p.frame_seconds)))
+    loud = float(np.percentile(sm, p.loud_percentile))
+    floor = float(np.percentile(sm, p.floor_percentile))
+    if loud - floor < p.min_contrast_db:
+        return None
+    threshold = loud - p.drum_on_below_loud_db
+    return DrumCurve(raw=raw, on=sm > threshold, threshold=threshold, floor=floor)
+
+
+# what a piece of a span is: left whole, a run with the drums playing, or a drumless section
+Piece = tuple[int, int, str]
+
+
+def split_on_drums(a: int, b: int, drums: DrumCurve, p: Params) -> list[Piece]:
+    """Frame span [a, b) in pieces; see step 5 above.
+
+    Spans no longer than `max_song_seconds`, and ones where the drums don't
+    play for at least `min_span_seconds`, come back whole. A drum run shorter
+    than that joins its nearer neighbour if the gap is under
+    `drum_join_seconds` (a song's quiet bit), and otherwise counts as part of
+    the drumless stretch it sits in. Drumless stretches shorter than
+    `min_drumless_seconds` are the gaps between songs and are left out.
+    """
+    fs = p.frame_seconds
+    if (b - a) * fs <= p.max_song_seconds:
+        return [(a, b, "whole")]
+    on = merge_gaps(runs(drums.on[a:b]), max(1, round(p.drum_gap_seconds / fs)))
+    min_run = p.min_span_seconds / fs
+    max_join = p.drum_join_seconds / fs
+    while True:
+        short = sorted((i for i, (x, y) in enumerate(on) if y - x < min_run), key=lambda i: on[i][1] - on[i][0])
+        if not short:
+            break
+        i = short[0]
+        gaps = [(on[i][0] - on[i - 1][1], i - 1) if i > 0 else None,
+                (on[i + 1][0] - on[i][1], i + 1) if i + 1 < len(on) else None]
+        near = min((g for g in gaps if g is not None and g[0] <= max_join), default=None)
+        if near is None:
+            del on[i]
+            continue
+        lo, hi = min(i, near[1]), max(i, near[1])
+        on[lo:hi + 1] = [(on[lo][0], on[hi][1])]
+    if not on:
+        return [(a, b, "whole")]
+
+    out: list[Piece] = []
+    prev = 0
+    min_rest = p.min_drumless_seconds / fs
+    for x, y in on:
+        if x - prev >= min_rest:
+            out.append((a + prev, a + x, "drumless"))
+        out.append((a + x, a + y, "drums"))
+        prev = y
+    if (b - a) - prev >= min_rest:
+        out.append((a + prev, b, "drumless"))
+    return out
+
+
+def segment(levels_db: np.ndarray, markers: Sequence[float] = (), params: Params = Params(),
+            drum_levels_db: np.ndarray | None = None) -> list[Span]:
+    """Proposes song spans from a combined level curve (dBFS per frame).
+
+    `drum_levels_db`, the drum tracks' level alone, lets over-long spans be
+    re-split where the drums stop (step 5); without it they stay whole.
+    """
     p = params
     fs = p.frame_seconds
     n = len(levels_db)
@@ -146,17 +243,28 @@ def segment(levels_db: np.ndarray, markers: Sequence[float] = (), params: Params
     spans = merge_gaps(runs(smoothed > threshold), round(p.merge_gap_seconds / fs))
     spans = [(a, b) for a, b in spans if (b - a) * fs >= p.min_span_seconds]
 
+    drums = drum_curve(drum_levels_db, n, p) if drum_levels_db is not None else None
+    pieces: list[Piece] = [piece for a, b in spans for piece in split_on_drums(a, b, drums, p)] \
+        if drums is not None else [(a, b, "whole") for a, b in spans]
+
     duration = n * fs
     out: list[Span] = []
-    for a, b in spans:
+    for a, b, kind in pieces:
         start, start_snapped = snap(a * fs, markers, p.marker_snap_seconds)
         end, end_snapped = snap(b * fs, markers, p.marker_snap_seconds)
         start = max(start, out[-1].end if out else 0.0)
         end = min(end, duration)
         if end - start < p.min_span_seconds:
             continue
-        conf = confidence(raw, a, b, threshold, floor, p,
-                          snapped=(start_snapped, end_snapped))
+        snapped = (start_snapped, end_snapped)
+        if kind == "drums" and drums is not None:
+            # cut where the drums stop: judge it on the drums, since the
+            # combined level stays up between back-to-back songs
+            conf = confidence(drums.raw, a, b, drums.threshold, drums.floor, p, snapped=snapped)
+        else:
+            conf = confidence(raw, a, b, threshold, floor, p, snapped=snapped)
+            if kind == "drumless":
+                conf = round(conf * p.drumless_confidence, 3)
         out.append(Span(round(start, 3), round(end, 3), conf))
     return out
 
