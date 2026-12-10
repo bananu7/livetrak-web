@@ -39,6 +39,7 @@ export async function createTestApp(opts: { sessionRoot?: string, rateLimit?: bo
         auth,
         sessionRoot: opts.sessionRoot ?? join(dir, 'BAIT'),
         uploadDir: join(dir, '.uploads'),
+        songFilesDir: join(dir, '.song-files'),
     };
     const app = createApp(deps);
 

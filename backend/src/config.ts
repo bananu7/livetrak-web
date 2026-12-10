@@ -1,5 +1,7 @@
 // Environment configuration, read once at startup.
 
+import { defaultSongFilesDir } from './songFiles.js';
+
 // What anything that talks to the database through Better Auth needs: the
 // server, and the users script.
 export type AuthConfig = {
@@ -16,6 +18,8 @@ export type Config = AuthConfig & {
     sessionRoot: string,
     // staging area for uploads; must be on the same file system as sessionRoot
     uploadDir: string,
+    // song attachments (sheet music, tabs); SONG_FILES_DIR, by default next to uploadDir
+    songFilesDir: string,
     // apply pending migrations before serving
     migrateOnStart: boolean,
 };
@@ -40,11 +44,13 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+    const uploadDir = required(env, 'UPLOAD_DIR');
     return {
         ...loadAuthConfig(env),
         port: Number(env.PORT ?? 8080),
         sessionRoot: required(env, 'SESSION_ROOT'),
-        uploadDir: required(env, 'UPLOAD_DIR'),
+        uploadDir,
+        songFilesDir: env.SONG_FILES_DIR || defaultSongFilesDir(uploadDir),
         migrateOnStart: env.MIGRATE_ON_START !== '0',
     };
 }

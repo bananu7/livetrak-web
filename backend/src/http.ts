@@ -24,6 +24,8 @@ export type AppDeps = {
     sessionRoot: string,
     // where uploads are staged before they become a session folder; same file system as sessionRoot
     uploadDir: string,
+    // where song attachments are stored; default: next to uploadDir (defaultSongFilesDir)
+    songFilesDir?: string,
 };
 
 export type AppType = Hono<AppEnv>;

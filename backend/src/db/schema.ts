@@ -108,6 +108,22 @@ export interface SongsTable {
     updatedAt: UpdatedAt;
 }
 
+export interface SongAttachmentsTable {
+    id: Generated<number>;
+    songId: number;
+    filename: string;
+    // file name inside SONG_FILES_DIR; random, set once
+    storedName: ColumnType<string, string, never>;
+    // from the server's whitelist (src/songFiles.ts)
+    mimeType: ColumnType<string, string, never>;
+    // bigint: pg returns it as a string, read it through Number()
+    size: ColumnType<string | number, number, never>;
+    label: string | null;
+    instrument: string | null;
+    uploadedBy: string | null;
+    createdAt: CreatedAt;
+}
+
 export type RegionSource = 'auto' | 'manual';
 
 export interface RegionsTable {
@@ -229,6 +245,7 @@ export interface Database {
     tracks: TracksTable;
     markers: MarkersTable;
     songs: SongsTable;
+    songAttachments: SongAttachmentsTable;
     regions: RegionsTable;
     notes: NotesTable;
     mixes: MixesTable;
