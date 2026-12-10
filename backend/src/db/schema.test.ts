@@ -38,7 +38,9 @@ async function columns(db: Kysely<Database>): Promise<Record<string, string[]>> 
 }
 
 describe('migrations', () => {
-    it('apply from scratch, are idempotent, and revert cleanly', async () => {
+    // Runs every migration up, down and up again against a fresh database:
+    // ~5s on CI runners, so the default 5s timeout made it flaky.
+    it('apply from scratch, are idempotent, and revert cleanly', { timeout: 30_000 }, async () => {
         const db = await createUnmigratedTestDb();
         try {
             const all = ['applied 0001_initial', 'applied 0002_uploads', 'applied 0003_mix_snapshots', 'applied 0004_usernames'];
