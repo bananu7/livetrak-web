@@ -8,7 +8,8 @@
 //   idle ──play──> playing ──a track can't play──> grace ──still not, GRACE_MS on──> buffering
 //                     ^                              │                                  │
 //                     ├──────all tracks ready────────┘                                  │
-//                     └──────all tracks ready for SETTLE_MS: `resume`───────────────────┘
+//                     └──────all tracks ready for SETTLE_MS: `resume`───────────────────┤
+//                     └──────still not ready MAX_HOLD_MS after the hold: `resume`───────┘
 //
 // `hold` (entering buffering) stops every track where it is; `resume` starts
 // them all from that one position, which realigns them. Pause from any state
@@ -21,6 +22,12 @@ export const GRACE_MS = 400;
 // All tracks must stay ready for this long before playback resumes: right
 // after a seek a track still reports its old readiness for a moment.
 export const SETTLE_MS = 200;
+// A hold never lasts longer than this: playback resumes anyway, as it would
+// without the toggle. A paused element may never load more data in some
+// browsers, and a track that neither fails nor becomes ready would otherwise
+// leave the player stuck. Should the track still be short of data, a new hold
+// follows after the grace period.
+export const MAX_HOLD_MS = 15_000;
 
 export type BufferState =
     | { kind: 'idle', enabled: boolean }
@@ -45,9 +52,9 @@ export type BufferEvent =
 // hold: stop every track where it is. resume: start them all from there.
 export type BufferAction = 'hold' | 'resume';
 
-// How a hold ended: the tracks caught up, the listener paused, or the toggle
-// was turned off.
-export type StallEnd = 'resumed' | 'paused' | 'disabled';
+// How a hold ended: the tracks caught up, the listener paused, the toggle was
+// turned off, or it had lasted MAX_HOLD_MS with a track still not ready.
+export type StallEnd = 'resumed' | 'paused' | 'disabled' | 'timeout';
 
 export type BufferStep = {
     state: BufferState,
@@ -133,8 +140,16 @@ export function bufferStep(s: BufferState, e: BufferEvent): BufferStep {
                 };
             return same(s);
         case 'buffering':
-            if (e.notReady > 0)
+            if (e.notReady > 0) {
+                if (e.now - s.heldAt >= MAX_HOLD_MS) {
+                    return {
+                        state: { kind: 'playing', enabled: true },
+                        actions: ['resume'],
+                        stall: { durationMs: e.now - s.heldAt, end: 'timeout' },
+                    };
+                }
                 return s.readySince === null ? same(s) : same({ ...s, readySince: null });
+            }
             if (s.readySince === null)
                 return same({ ...s, readySince: e.now });
             if (e.now - s.readySince >= SETTLE_MS) {

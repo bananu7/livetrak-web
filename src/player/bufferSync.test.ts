@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    BufferAction, BufferEvent, BufferState, GRACE_MS, SETTLE_MS, TrackSnapshot,
+    BufferAction, BufferEvent, BufferState, GRACE_MS, MAX_HOLD_MS, SETTLE_MS, TrackSnapshot,
     bufferStep, initialBufferState, isBuffering, loadWaitForAllTracks, saveWaitForAllTracks,
     trackNotReady, wantsPlayback,
 } from './bufferSync';
@@ -89,9 +89,46 @@ describe('bufferStep', () => {
         expect(r.actions).toEqual([]);
     });
 
-    it('holds only once however long the stall lasts', () => {
-        const r = run(playing, [observe(0, 1), observe(GRACE_MS, 1), observe(5000, 1), observe(60_000, 2)]);
+    it('holds only once while the stall lasts', () => {
+        const r = run(playing, [observe(0, 1), observe(GRACE_MS, 1), observe(5000, 1), observe(GRACE_MS + MAX_HOLD_MS - 1, 2)]);
         expect(r.actions).toEqual(['hold']);
+        expect(r.state.kind).toBe('buffering');
+    });
+
+    it('gives up a hold after the maximum time and plays on', () => {
+        const r = run(held, [observe(heldAt + MAX_HOLD_MS - 1, 1), observe(heldAt + MAX_HOLD_MS, 1)]);
+        expect(r.state).toEqual(playing);
+        expect(r.actions).toEqual(['resume']);
+        expect(r.stalls).toEqual([{ durationMs: MAX_HOLD_MS, end: 'timeout' }]);
+    });
+
+    it('holds again after a timeout if the track is still behind after the grace period', () => {
+        const t = heldAt + MAX_HOLD_MS;
+        const r = run(held, [observe(t, 1), observe(t + 100, 1), observe(t + 100 + GRACE_MS - 1, 1), observe(t + 100 + GRACE_MS, 1)]);
+        expect(r.actions).toEqual(['resume', 'hold']);
+        expect(r.state).toEqual({ kind: 'buffering', enabled: true, heldAt: t + 100 + GRACE_MS, readySince: null });
+    });
+
+    it('does not time out once the tracks are ready: it settles and resumes as usual', () => {
+        const t = heldAt + MAX_HOLD_MS;
+        const r = run(held, [observe(t - 50, 0), observe(t + 10, 0), observe(t - 50 + SETTLE_MS, 0)]);
+        expect(r.actions).toEqual(['resume']);
+        expect(r.stalls).toEqual([{ durationMs: t - 50 + SETTLE_MS - heldAt, end: 'resumed' }]);
+    });
+
+    it('counts the maximum from when the hold began, whatever seeks happen during it', () => {
+        const r = run(held, [{ type: 'seek', now: heldAt + 10_000 }, observe(heldAt + 10_100, 2)]);
+        expect(r.state).toEqual({ kind: 'buffering', enabled: true, heldAt, readySince: null });
+        const later = run(r.state, [observe(heldAt + MAX_HOLD_MS, 2)]);
+        expect(later.actions).toEqual(['resume']);
+        expect(later.stalls).toEqual([{ durationMs: MAX_HOLD_MS, end: 'timeout' }]);
+    });
+
+    it('a pause before the timeout wins: nothing resumes later', () => {
+        const r = run(held, [{ type: 'pause', now: heldAt + 5000 }, observe(heldAt + MAX_HOLD_MS, 1), observe(heldAt + 2 * MAX_HOLD_MS, 1)]);
+        expect(r.state).toEqual({ kind: 'idle', enabled: true });
+        expect(r.actions).toEqual([]);
+        expect(r.stalls).toEqual([{ durationMs: 5000, end: 'paused' }]);
     });
 
     it('stays paused when the listener pauses during buffering', () => {
