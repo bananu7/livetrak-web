@@ -18,6 +18,8 @@ const TUS = { 'Tus-Resumable': '1.0.0' };
 
 let t: TestApp;
 let folderSeq = 0;
+// the track names the mocked importer gives a session (a Kick: it gets analysed)
+let importedTrackNames = ['Kick', '9/10'];
 // a fresh, valid folder name per test
 function nextFolder(): string {
     folderSeq += 1;
@@ -106,6 +108,10 @@ beforeEach(() => {
         const row = await db.insertInto('sessions').values({ folder, recordedAt: null, title: null })
             .onConflict(oc => oc.column('folder').doUpdateSet({ title: null }))
             .returning('id').executeTakeFirstOrThrow();
+        await db.insertInto('tracks').values([
+            { sessionId: row.id, file: 'TRACK01.m4a', channel: 1, name: importedTrackNames[0], position: 0 },
+            { sessionId: row.id, file: 'TRACK09_10.m4a', channel: 9, channelCount: 2, name: importedTrackNames[1], position: 1 },
+        ]).onConflict(oc => oc.doNothing()).execute();
         return { kind: 'created', sessionId: row.id, tracks: 2, markers: 0 };
     });
 });
@@ -202,6 +208,22 @@ describe('upload flow', () => {
         // and the batch is no longer offered for resuming
         const after = await (await t.request('/api/uploads', { as: 'editor' })).json() as { uploads: Batch[] };
         expect(after.uploads.map(u => u.id)).not.toContain(batch.id);
+    });
+
+    it('does not queue the analysis while no track is named as drums', async () => {
+        importedTrackNames = ['1', '9/10'];
+        try {
+            const folder = nextFolder();
+            const files = sessionFiles();
+            const batch = await createBatch(folder, files);
+            await uploadWhole(batch, files);
+            const res = await t.request(`/api/uploads/${batch.id}/finish`, { method: 'POST', as: 'editor' });
+            expect(res.status, await res.clone().text()).toBe(200);
+            const { sessionId } = await res.json() as { sessionId: number };
+            expect(await t.db.selectFrom('jobs').select('id').where('dedupeKey', '=', `analyze-session:${sessionId}`).execute()).toHaveLength(0);
+        } finally {
+            importedTrackNames = ['Kick', '9/10'];
+        }
     });
 
     it('keeps what arrived when a real connection drops mid-chunk', async () => {
