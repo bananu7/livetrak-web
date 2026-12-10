@@ -14,6 +14,9 @@ export type RegionPanelProps = {
     songs: Song[],
     projectTime: number,
     projectLength: number,
+    // whether the timeline shows just the selected region
+    zoomed: boolean,
+    onZoom: (zoomed: boolean) => void,
     onSelect: (id: number | null) => void,
     onSeek: (time: number) => void,
     onRegionSaved: (region: SessionRegion) => void,
@@ -147,6 +150,13 @@ export function RegionPanel(props: RegionPanelProps) {
                             {isUnreviewed(r) ? 'detected, not reviewed' : r.source === 'auto' ? 'detected, reviewed' : 'added by hand'}
                         </span>
                         <button onClick={() => props.onSeek(r.startSeconds)}>Play from start</button>
+                        <button
+                            onClick={() => props.onZoom(!props.zoomed)}
+                            aria-pressed={props.zoomed}
+                            title={props.zoomed
+                                ? 'Show the whole session in the timeline again'
+                                : 'Show just this song in the timeline, with its tempo'}
+                        >{props.zoomed ? 'Show whole session' : 'Zoom to song'}</button>
                         <button className="close" title="Close" onClick={() => props.onSelect(null)}>✕</button>
                     </div>
 

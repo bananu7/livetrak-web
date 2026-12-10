@@ -1,10 +1,12 @@
-import { CSSProperties, KeyboardEvent, MouseEventHandler, PointerEvent, PropsWithChildren, useRef, useState } from 'react';
+import { CSSProperties, KeyboardEvent, MouseEventHandler, PointerEvent, PropsWithChildren, useMemo, useRef, useState } from 'react';
 import { ProjectTimeSeconds } from '../zoom/zoom_l12';
 import { formatProjectTime } from '../zoom/formatProjectTime'
-import { clamp, timeFromPointer } from './timelineMath';
+import { TimelineView, clamp, inView, timeFromPointer, viewFraction } from './timelineMath';
 import { WaveformLane } from './WaveformLane';
 import { Peaks } from '../peaks/peaks';
 import { RegionLane } from './RegionLane';
+import { TempoLane } from './TempoLane';
+import { TempoPoint, tempoAt } from '../tempo/tempoCurve';
 import type { SessionRegion } from '../../backend/src/api/types';
 import './Timeline.css'
 
@@ -14,11 +16,24 @@ export type TimelineLane = {
     peaks: Peaks | null,
 };
 
+// The tempo line of the song the timeline is zoomed into.
+export type TimelineTempo = {
+    // one array of points per unbroken run of beats
+    segments: TempoPoint[][],
+    // the song's overall tempo; null if unknown
+    bpm: number | null,
+    // shown instead of the line: still loading, or nothing was measured
+    note: string | null,
+};
+
 export type TimelineProps = {
     markers: ProjectTimeSeconds[],
     readonly projectTime: ProjectTimeSeconds,
     readonly projectLength: ProjectTimeSeconds,
     setProjectTime: (time: ProjectTimeSeconds) => void,
+    // the part of the session shown across the timeline's width; the whole
+    // session when left out
+    view?: TimelineView,
     // per-track waveform lanes drawn above the scrubber; dragging or clicking
     // on them seeks just like the scrubber track
     lanes?: TimelineLane[],
@@ -26,6 +41,8 @@ export type TimelineProps = {
     regions?: SessionRegion[],
     selectedRegionId?: number | null,
     onSelectRegion?: (region: SessionRegion) => void,
+    // a lane with the tempo line, above the waveforms
+    tempo?: TimelineTempo | null,
 }
 
 const KEY_STEP_SECONDS = 5;
@@ -33,6 +50,10 @@ const KEY_STEP_LARGE_SECONDS = 60;
 
 export function Timeline(props: TimelineProps) {
     const timelineRef = useRef<HTMLDivElement>(null);
+    const { start: viewStart, end: viewEnd } = props.view ?? { start: 0, end: props.projectLength };
+    // rebuilt only when the bounds change, so the memoised lanes don't redraw on every tick
+    const view = useMemo(() => ({ start: viewStart, end: viewEnd }), [viewStart, viewEnd]);
+
     // Position shown while the user drags. Seeking only happens on release,
     // because seeking every streaming <audio> element on each pointermove
     // would cause a storm of range requests.
@@ -40,7 +61,7 @@ export function Timeline(props: TimelineProps) {
 
     const timeAt = (clientX: number) => {
         const rect = timelineRef.current!.getBoundingClientRect();
-        return timeFromPointer(clientX, rect.left, rect.width, props.projectLength);
+        return timeFromPointer(clientX, rect.left, rect.width, view);
     };
 
     const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -78,8 +99,8 @@ export function Timeline(props: TimelineProps) {
             case 'ArrowRight': case 'ArrowUp': target = props.projectTime + step; break;
             case 'PageDown': target = props.projectTime - KEY_STEP_LARGE_SECONDS; break;
             case 'PageUp': target = props.projectTime + KEY_STEP_LARGE_SECONDS; break;
-            case 'Home': target = 0; break;
-            case 'End': target = props.projectLength; break;
+            case 'Home': target = view.start; break;
+            case 'End': target = view.end; break;
             default: return;
         }
         e.preventDefault();
@@ -89,11 +110,13 @@ export function Timeline(props: TimelineProps) {
     const dragging = dragTime !== null;
     const shownTime = dragTime ?? props.projectTime;
 
-    let i = 0;
-    const markers = props.markers.map(m => {
+    const markers = props.markers.map((m, i) => {
+        if (!inView(m, view))
+            return null;
         const click = () => props.setProjectTime(m);
-        return (<Marker time={m} key={i++} onClick={click} projectLength={ props.projectLength } />);
+        return (<Marker time={m} key={i} onClick={click} view={view} />);
     });
+    const hasLanes = props.lanes !== undefined && props.lanes.length > 0;
     return(
         <div className="timelineWrapper">
             <div
@@ -116,24 +139,34 @@ export function Timeline(props: TimelineProps) {
                 {props.regions && props.regions.length > 0 &&
                     <RegionLane
                         regions={props.regions}
-                        duration={props.projectLength}
+                        view={view}
                         selectedId={props.selectedRegionId ?? null}
                         onSelect={props.onSelectRegion}
                     />
                 }
-                {props.lanes && props.lanes.length > 0 &&
+                {(hasLanes || props.tempo) &&
                     <div className="lanes">
-                        {props.lanes.map(l =>
-                            <WaveformLane key={l.key} name={l.name} peaks={l.peaks} duration={props.projectLength} />
+                        {props.tempo &&
+                            <TempoLane
+                                segments={props.tempo.segments}
+                                bpm={props.tempo.bpm}
+                                view={view}
+                                current={tempoAt(props.tempo.segments, shownTime)}
+                                note={props.tempo.note}
+                            />
+                        }
+                        {props.lanes?.map(l =>
+                            <WaveformLane key={l.key} name={l.name} peaks={l.peaks} start={view.start} end={view.end} />
                         )}
-                        <div className="playhead" style={{ left: `${shownTime / props.projectLength * 100}%` }} />
+                        {inView(shownTime, view) &&
+                            <div className="playhead" style={{ left: `${viewFraction(shownTime, view) * 100}%` }} />}
                     </div>
                 }
                 <div className="timelineTrack">
                     {markers}
                     <Scrubber
                         projectTime={ shownTime }
-                        projectLength={ props.projectLength }
+                        view={ view }
                         dragging={ dragging }
                     />
                 </div>
@@ -144,12 +177,13 @@ export function Timeline(props: TimelineProps) {
 
 export type ScrubberProps = {
     readonly projectTime: ProjectTimeSeconds,
-    readonly projectLength: ProjectTimeSeconds,
+    readonly view: TimelineView,
     readonly dragging: boolean,
 }
 
 export function Scrubber(props: ScrubberProps) {
-    const projectPercent = props.projectTime / props.projectLength * 100;
+    // a playhead outside the view waits at the nearer edge
+    const projectPercent = clamp(viewFraction(props.projectTime, props.view), 0, 1) * 100;
     const style: CSSProperties = {
         left: `calc(${projectPercent}% - 20px)`,
     };
@@ -173,11 +207,11 @@ export function Scrubber(props: ScrubberProps) {
 export type MarkerProps = {
     time: ProjectTimeSeconds,
     onClick: MouseEventHandler<HTMLDivElement>,
-    readonly projectLength: ProjectTimeSeconds,
+    readonly view: TimelineView,
 }
 
 export function Marker(props: MarkerProps) {
-    const projectPercent = props.time / props.projectLength * 100;
+    const projectPercent = viewFraction(props.time, props.view) * 100;
     const style: CSSProperties = {
         left: `calc(${projectPercent}% - 15px)`,
     };
