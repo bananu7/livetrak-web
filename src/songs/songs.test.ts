@@ -55,5 +55,7 @@ describe('songs', () => {
         expect(takeOf(detail, note(1, 2))?.startSeconds).toBe(90);
         expect(takeOf(detail, note(1, 3))).toBeUndefined();
         expect(sessionHref(12)).toBe('#/session/12');
+        expect(sessionHref(12, 0)).toBe('#/session/12');
+        expect(sessionHref(12, 754.46)).toBe('#/session/12?t=754.5');
     });
 });

@@ -47,7 +47,7 @@ export function SongPage({ songId }: SongPageProps) {
                         {song.takes.map(t =>
                             <tr key={t.regionId}>
                                 <td>{formatDay(t.recordedAt) ?? '–'}</td>
-                                <td><a href={sessionHref(t.sessionId)} title={t.sessionFolder}>{sessionName(t)}</a></td>
+                                <td><a href={sessionHref(t.sessionId, t.startSeconds)} title={`${t.sessionFolder}: play this take`}>{sessionName(t)}</a></td>
                                 <td>{formatRange(t.startSeconds, t.endSeconds)}</td>
                                 <td>{formatLength(t.startSeconds, t.endSeconds)}</td>
                                 <td>{formatBpm(t.bpm) ?? '–'}</td>
@@ -69,7 +69,7 @@ export function SongPage({ songId }: SongPageProps) {
                                 <p className="noteMeta">
                                     {n.authorName ?? 'deleted user'}
                                     {' · '}
-                                    <a href={sessionHref(n.sessionId)} title={n.sessionFolder}>
+                                    <a href={sessionHref(n.sessionId, n.atSeconds ?? take?.startSeconds)} title={n.sessionFolder}>
                                         {[formatDay(n.recordedAt), sessionName(n)].filter(Boolean).join(' ')}
                                     </a>
                                     {n.atSeconds !== null && <> · at {formatClock(n.atSeconds)}</>}

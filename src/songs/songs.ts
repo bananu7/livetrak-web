@@ -50,8 +50,10 @@ export function takeOf(song: SongDetail, note: SongNote): SongTake | undefined {
     return song.takes.find(t => t.regionId === note.regionId);
 }
 
-// Link into the player for a session. The player can't open at a given time
-// yet, so takes and notes link to the session only.
-export function sessionHref(sessionId: number): string {
-    return `#/session/${sessionId}`;
+// Link into the player: the session, with the playhead at `atSeconds` when
+// given (the player's #/session/:id?t= links, src/sessionLink.ts in #99).
+export function sessionHref(sessionId: number, atSeconds?: number | null): string {
+    if (atSeconds === undefined || atSeconds === null || !Number.isFinite(atSeconds) || atSeconds <= 0)
+        return `#/session/${sessionId}`;
+    return `#/session/${sessionId}?t=${Math.round(atSeconds * 10) / 10}`;
 }
