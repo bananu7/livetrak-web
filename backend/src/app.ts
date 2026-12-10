@@ -9,6 +9,7 @@ import { metadataRoutes } from './routes/metadata.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { songRoutes } from './routes/songs.js';
 import { uploadRoutes } from './routes/uploads.js';
+import { slowRequestLog } from './slowLog.js';
 
 // Route modules, one per area. Each registers its own paths under /api.
 const routes: RouteModule[] = [
@@ -25,6 +26,9 @@ const routes: RouteModule[] = [
 export function createApp(deps: AppDeps) {
     const { db, auth } = deps;
     const app = new Hono<AppEnv>();
+
+    // first, so the time includes the session lookup and everything after it
+    app.use('*', slowRequestLog({ thresholdMs: deps.slowRequestMs }));
 
     // liveness/readiness: the process is up and the database answers
     app.get('/healthz', async c => {

@@ -1,5 +1,6 @@
 // Environment configuration, read once at startup.
 
+import { DEFAULT_SLOW_REQUEST_MS } from './slowLog.js';
 import { defaultSongCoversDir, defaultSongFilesDir } from './songFiles.js';
 
 // What anything that talks to the database through Better Auth needs: the
@@ -27,6 +28,8 @@ export type Config = AuthConfig & {
     // contact (URL or email) sent in the User-Agent of requests to MusicBrainz
     // and the cover sources; null turns metadata lookups off
     metadataContact: string | null,
+    // requests that take at least this many ms are logged (slowLog.ts); 0 turns that off
+    slowRequestMs: number,
 };
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -54,6 +57,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // it goes into an HTTP header as it is
     if (metadataContact !== null && !/^[\x21-\x7e]{3,200}$/.test(metadataContact))
         throw new Error('METADATA_CONTACT must be a URL or an email address (printable ASCII, no spaces)');
+    const slowRequestMs = Number(env.SLOW_REQUEST_MS || DEFAULT_SLOW_REQUEST_MS);
+    if (!Number.isFinite(slowRequestMs) || slowRequestMs < 0)
+        throw new Error('SLOW_REQUEST_MS must be a number of milliseconds (0 turns the slow request log off)');
     return {
         ...loadAuthConfig(env),
         port: Number(env.PORT ?? 8080),
@@ -63,5 +69,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         migrateOnStart: env.MIGRATE_ON_START !== '0',
         songCoversDir: env.SONG_COVERS_DIR || defaultSongCoversDir(uploadDir),
         metadataContact,
+        slowRequestMs,
     };
 }

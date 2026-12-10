@@ -20,6 +20,7 @@ lockfile).
 | `src/auth.ts` | Better Auth: username + password (username plugin), public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
 | `src/app.ts` | HTTP app: `/healthz`, `/api/auth/*`, and the route modules. |
+| `src/slowLog.ts` | Middleware: one log line per request slower than `SLOW_REQUEST_MS`. |
 | `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `songs.ts` (`GET /api/songs/:id`), `edit.ts` (edit API); `input.ts` checks request bodies. |
 | `src/routes/metadata.ts`, `src/metadata/` | Song metadata from outside: MusicBrainz search, cover download and cache, link checks; see [Song metadata](#song-metadata). `outbound.ts` is the only code that calls other sites. |
 | `src/mix/format.ts` | The stored mix format (v1) and its validator; see [Mixes](#mixes). |
@@ -385,8 +386,30 @@ is closed when the client disconnects.
 | `METADATA_CONTACT` | optional: a URL or email address MusicBrainz can reach the operator at, sent in the User-Agent of metadata lookups. Unset = MusicBrainz search and cover downloads are off (503) |
 | `SONG_COVERS_DIR` | optional: cache for downloaded song covers. Default `song-covers` inside `UPLOAD_DIR` (same volume, same reason as `SONG_FILES_DIR`); created at start |
 | `TRUSTED_PROXIES` | optional, comma-separated IPs/CIDRs of proxies in front of Traefik (see below) |
+| `SLOW_REQUEST_MS` | optional: a request that takes at least this many milliseconds gets one log line (see [Slow request log](#slow-request-log)). Default `500`; `0` turns the log off |
 
 `npm run users` needs only `DATABASE_URL`, `AUTH_SECRET` and `PUBLIC_URL`.
+
+### Slow request log
+
+A request that takes `SLOW_REQUEST_MS` (default 500 ms) or longer is logged
+when it ends, one line on stdout:
+
+```
+slow request: PATCH /api/regions/412 200 1834 ms
+```
+
+Method, path, status, time until the handler returned its response. The path
+keeps its ids and has no query string; the body, the cookies and who asked are
+not logged. It is there to tell a slow server from a request that never
+reached it: if the page reports a save that hung or timed out (the player
+writes its own `[api] slow request` line to the browser console) and nothing
+is logged here around that time, the time was lost before the backend.
+
+Requests that are long by nature are logged only from 30 s: upload chunks
+(`/api/uploads/tus`), finishing and aborting an upload, song attachment
+uploads, file, attachment and peaks reads, and the MusicBrainz and cover
+lookups (`src/slowLog.ts` has the list).
 
 ## Auth
 
