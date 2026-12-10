@@ -55,13 +55,13 @@ export function FxChannel(props: FxChannelProps) {
     const knobs = (<div className="strip">
         <div /> {/* level with EQ OFF */}
         <div title="Reverb decay time">
-            <RotaryEncoder value={decaySToKnob(reverb.decayS)} zeroAtCenter={false} color="blue"
+            <RotaryEncoder value={decaySToKnob(reverb.decayS)} mode="unipolar" color="blue"
                 setValue={v => onChange({ ...state, reverb: { ...reverb, decayS: knobToDecayS(v) } })}>
                 {`${reverb.decayS.toFixed(1)}s`}
             </RotaryEncoder>
         </div>
         <div title="Reverb pre-delay">
-            <RotaryEncoder value={preDelayMsToKnob(reverb.preDelayMs)} zeroAtCenter={false} color="blue"
+            <RotaryEncoder value={preDelayMsToKnob(reverb.preDelayMs)} mode="unipolar" color="blue"
                 setValue={v => onChange({ ...state, reverb: { ...reverb, preDelayMs: knobToPreDelayMs(v) } })}>
                 {`${reverb.preDelayMs}ms`}
             </RotaryEncoder>
