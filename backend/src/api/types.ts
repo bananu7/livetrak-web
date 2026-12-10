@@ -34,6 +34,9 @@ export type SessionTrack = {
     // waveform peaks computed by the analysis worker are available from
     // /api/sessions/:id/tracks/:trackId/peaks/overview (and /full)
     hasPeaks: boolean,
+    // named as a drum track ("Kick", "OH L", ...). The worker finds songs on the
+    // drums, so a session is analysed only once one of its tracks is.
+    drums: boolean,
 };
 
 export type SessionMarker = {

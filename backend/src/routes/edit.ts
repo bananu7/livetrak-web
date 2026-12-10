@@ -11,6 +11,8 @@ import type { Kysely } from 'kysely';
 import type {
     ApiError, MixTemplate, SessionMix, SessionNote, SessionRegion, SessionTrack, Song, WithUnmatched,
 } from '../api/types.js';
+import { NEW_SESSION_PRIORITY, queueSessionAnalysis } from '../analysis/backfill.js';
+import { drumTrackIds, isDrumTrack } from '../analysis/drums.js';
 import { queueRegionTempo } from '../analysis/regionTempo.js';
 import { regionQuery, toSessionRegion } from '../db/regions.js';
 import type { Database } from '../db/schema.js';
@@ -82,6 +84,7 @@ export const editRoutes: RouteModule = (app, { db }) => {
         if (f.errors.length > 0)
             return bad(c, f.errors);
 
+        const drumsBefore = await drumTrackIds(db, id);
         const result = await db.transaction().execute(async trx => {
             // lock the session's tracks so two saves serialize
             const existing = await trx.selectFrom('tracks').select('id').where('sessionId', '=', id).forUpdate().execute();
@@ -107,6 +110,11 @@ export const editRoutes: RouteModule = (app, { db }) => {
             return notFound(c);
         if (result === 'mismatch')
             return bad(c, 'tracks: must list every track of the session exactly once');
+        // The worker finds songs on the drums: naming them (or changing which
+        // they are) is what gets a session analysed, or analysed again.
+        const drumsAfter = await drumTrackIds(db, id);
+        if (drumsAfter.length > 0 && drumsAfter.join() !== drumsBefore.join())
+            await queueSessionAnalysis(db, id, { priority: NEW_SESSION_PRIORITY });
         return c.json(await sessionTracks(db, id));
     });
 
@@ -564,7 +572,7 @@ async function sessionTracks(db: Kysely<Database>, sessionId: number): Promise<S
         .orderBy('position')
         .orderBy('file')
         .execute();
-    return rows.map(t => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null }));
+    return rows.map(t => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null, drums: isDrumTrack(t.name) }));
 }
 
 async function region(db: Kysely<Database>, id: number): Promise<SessionRegion> {

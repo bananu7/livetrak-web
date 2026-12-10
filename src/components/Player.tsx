@@ -270,6 +270,11 @@ export function Player(props: PlayerProps) {
                     </div>
                     <Transport audioSystem={props.audioSystem} />
                     {canEdit && <button className="editTracks" onClick={() => setEditing(true)}>Edit tracks</button>}
+                    {!session.tracks.some(t => t.drums) &&
+                        <p className="noDrums">
+                            No drum track is named, so songs aren't detected in this session.
+                            {canEdit ? ' Name them in Edit tracks ("Kick", "Snare", "OH"…) and it gets analysed.' : ''}
+                        </p>}
                     <div className="markerList" style={{flexGrow: 1}}>
                         {/* The ul's background draws the line linking the dots,
                             so skip it entirely when there's nothing to link. */}

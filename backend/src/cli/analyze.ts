@@ -4,6 +4,7 @@
 //   npm run analyze                              every session not analysed yet
 //   npm run analyze -- --folder 261206_104345    just that one (repeatable)
 //   npm run analyze -- --force                   also sessions already analysed
+//   npm run analyze -- --without-drums           also sessions with no drum track named
 //   npm run analyze -- --tempo [--folder ...]    instead: tempo for regions that have none
 //                                                (e.g. split or drawn by hand)
 
@@ -18,11 +19,12 @@ function args() {
             options: {
                 folder: { type: 'string', multiple: true },
                 force: { type: 'boolean', default: false },
+                'without-drums': { type: 'boolean', default: false },
                 tempo: { type: 'boolean', default: false },
             },
         }).values;
     } catch (e) {
-        console.error(`${e instanceof Error ? e.message : e}\nusage: analyze [--folder YYMMDD_HHMMSS]... [--force | --tempo]`);
+        console.error(`${e instanceof Error ? e.message : e}\nusage: analyze [--folder YYMMDD_HHMMSS]... [--force] [--without-drums] | [--tempo]`);
         process.exit(2);
     }
 }
@@ -40,8 +42,9 @@ try {
         const c = await queueMissingRegionTempo(db, values.folder);
         console.log(`${c.queued} regions queued for tempo, ${c.alreadyQueued} already queued`);
     } else {
-        const c = await queueAnalysis(db, { folders: values.folder, force: values.force });
-        console.log(`${c.queued} queued, ${c.alreadyQueued} already queued, ${c.done} already analysed (use --force to redo)`);
+        const c = await queueAnalysis(db, { folders: values.folder, force: values.force, withoutDrums: values['without-drums'] });
+        console.log(`${c.queued} queued, ${c.alreadyQueued} already queued, ${c.done} already analysed (use --force to redo), `
+            + `${c.noDrums} skipped with no drum track named (name them in the player, or --without-drums)`);
     }
 } catch (e) {
     console.error(e instanceof Error ? e.message : e);

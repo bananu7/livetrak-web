@@ -1,6 +1,7 @@
 // Read API for the player: the session list, one session with everything about
 // it, and the files in its folder (audio streamed with range support).
 
+import { isDrumTrack } from '../analysis/drums.js';
 import { sql } from 'kysely';
 import type {
     ApiError, RegionTempo, SessionDetail, SessionMarker, SessionMix, SessionNote, SessionSummary, SessionTrack,
@@ -125,7 +126,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
             folder: session.folder,
             recordedAt: iso(session.recordedAt),
             title: session.title,
-            tracks: tracks.map((t): SessionTrack => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null })),
+            tracks: tracks.map((t): SessionTrack => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null, drums: isDrumTrack(t.name) })),
             markers: markers satisfies SessionMarker[],
             regions: regions.map(toSessionRegion),
             notes: notes.map((n): SessionNote => ({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt) })),
