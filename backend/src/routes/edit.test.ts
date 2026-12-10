@@ -125,6 +125,25 @@ describe('edit API', () => {
         expect((await send('PATCH', `/api/regions/${auto}`, { confirm: true })).status).toBe(404);
     });
 
+    it('queues a tempo measurement when a region is drawn or its bounds move', async () => {
+        const tempoJobs = async () => (await t.db.selectFrom('jobs').select('payload')
+            .where('type', '=', 'region-tempo').execute()).map(j => (j.payload as { regionId: number }).regionId);
+        await t.db.deleteFrom('jobs').execute();
+        const whole = (await t.db.insertInto('regions')
+            .values({ sessionId, startSeconds: 400, endSeconds: 600, source: 'auto' })
+            .returning('id').executeTakeFirstOrThrow()).id;
+
+        // a label or a confirmation doesn't change what was measured
+        await json(await send('PATCH', `/api/regions/${whole}`, { confirm: true }), 200);
+        await json(await send('PATCH', `/api/regions/${whole}`, { endSeconds: 600 }), 200);
+        expect(await tempoJobs()).toEqual([]);
+
+        // a split, as the player does it: shorten this one, draw the rest
+        await json(await send('PATCH', `/api/regions/${whole}`, { endSeconds: 500 }), 200);
+        const second = await json<SessionRegion>(await send('POST', `/api/sessions/${sessionId}/regions`, { startSeconds: 500, endSeconds: 600 }), 201);
+        expect(await tempoJobs()).toEqual([whole, second.id]);
+    });
+
     it('lets only the author or an admin change a note', async () => {
         const n = await json<SessionNote>(await send('POST', `/api/sessions/${sessionId}/notes`, { body: 'too fast', atSeconds: 12.5 }), 201);
         expect(n).toMatchObject({ body: 'too fast', atSeconds: 12.5, authorName: 'editor', regionId: null });

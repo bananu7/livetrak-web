@@ -1,4 +1,8 @@
-"""Job handlers. `analyze-session` is the only one so far.
+"""Job handlers: `analyze-session` and `region-tempo`.
+
+region-tempo {"regionId": N} is enqueued by the backend when a person draws a
+region or moves its bounds (e.g. a split), and by `npm run analyze -- --tempo`
+for regions that have none. It redoes step 3 below for that one region.
 
 analyze-session {"sessionId": N} is enqueued by the backend after an upload
 (priority 10) and by the backfill (priority 0). It is idempotent: every
@@ -35,7 +39,7 @@ from typing import Any
 from . import segment as seg
 from . import tempo as tempo_mod
 from .audio import Interrupted
-from .db import Job, Store
+from .db import Job, Store, Track
 from .features import FRAME_SECONDS, TrackFeatures, analyse_track
 from .peaks import encode_dat
 
@@ -112,15 +116,10 @@ def analyze_session(ctx: Context, session_id: int) -> dict[str, Any]:
     log.info("session %d: %d song spans found, %d new auto regions", session_id, len(spans), len(regions))
 
     # 3. tempo per new region, on the drums if we know which tracks they are
-    tempo_paths = [folder / t.file for t in (drums or analysed)]
+    paths = tempo_paths(folder, analysed)
     for region in regions:
         ctx.checkpoint()
-        t = tempo_mod.region_tempo(tempo_paths, region.start, region.end,
-                                   max_seconds=ctx.tempo_max_seconds, should_stop=ctx.should_stop)
-        store.upsert_analysis(
-            session_id=session_id, track_id=None, region_id=region.id, kind="tempo", version=TEMPO_VERSION,
-            data={"bpm": t.bpm, "beats": t.beats, "algorithm": tempo_mod.ALGORITHM},
-        )
+        save_tempo(store, session_id, region.id, measure_tempo(ctx, paths, region.start, region.end))
 
     # 4. done marker
     summary: dict[str, Any] = {
@@ -136,6 +135,63 @@ def analyze_session(ctx: Context, session_id: int) -> dict[str, Any]:
     return summary
 
 
+def tempo_paths(folder: Path, tracks: list[Track]) -> list[Path]:
+    """The files to track the beat on: the drums if we know which tracks they are, else everything."""
+    drums = [t for t in tracks if seg.is_drum_track(t.name)]
+    return [folder / t.file for t in (drums or tracks)]
+
+
+def measure_tempo(ctx: Context, paths: list[Path], start: float, end: float) -> tempo_mod.Tempo:
+    return tempo_mod.region_tempo(paths, start, end, max_seconds=ctx.tempo_max_seconds, should_stop=ctx.should_stop)
+
+
+def save_tempo(store: Store, session_id: int, region_id: int, t: tempo_mod.Tempo) -> None:
+    store.upsert_analysis(
+        session_id=session_id, track_id=None, region_id=region_id, kind="tempo", version=TEMPO_VERSION,
+        data={"bpm": t.bpm, "beats": t.beats, "algorithm": tempo_mod.ALGORITHM},
+    )
+
+
+# How often region_tempo starts over when the region moves while it measures.
+REGION_TEMPO_ATTEMPTS = 3
+
+
+def region_tempo(ctx: Context, region_id: int) -> dict[str, Any]:
+    store = ctx.store
+    for _ in range(REGION_TEMPO_ATTEMPTS):
+        region = store.get_region(region_id)
+        if region is None:
+            # deleted (e.g. merged away) since it was queued: nothing to do
+            return {"regionId": region_id, "skipped": "region deleted"}
+        session = store.get_session(region.session_id)
+        if session is None:
+            raise ValueError(f"session {region.session_id} not found")
+        folder = ctx.session_root / session.folder
+        tracks = [t for t in store.get_tracks(session.id) if (folder / t.file).is_file()]
+        if not tracks:
+            raise ValueError(f"session {session.id}: no track files in {folder}")
+        ctx.checkpoint()
+        t = measure_tempo(ctx, tempo_paths(folder, tracks), region.start, region.end)
+        # The backend doesn't queue another job for an edit made while this one
+        # runs (same dedupe key), so measure again if the bounds moved meanwhile.
+        now = store.get_region(region_id)
+        if now is None:
+            return {"regionId": region_id, "skipped": "region deleted"}
+        if (now.start, now.end) != (region.start, region.end):
+            log.info("region %d moved while measuring its tempo, measuring again", region_id)
+            continue
+        save_tempo(store, session.id, region_id, t)
+        return {"regionId": region_id, "bpm": t.bpm}
+    raise RuntimeError(f"region {region_id} kept moving while its tempo was measured")
+
+
+def handle_region_tempo(ctx: Context, job: Job) -> dict[str, Any]:
+    region_id = job.payload.get("regionId")
+    if not isinstance(region_id, int):
+        raise ValueError(f"bad payload {job.payload!r}: want {{\"regionId\": int}}")
+    return region_tempo(ctx, region_id)
+
+
 def handle_analyze_session(ctx: Context, job: Job) -> dict[str, Any]:
     session_id = job.payload.get("sessionId")
     if not isinstance(session_id, int):
@@ -148,4 +204,5 @@ Handler = Callable[[Context, Job], dict[str, Any]]
 # job type -> handler. The worker claims only these types.
 HANDLERS: dict[str, Handler] = {
     "analyze-session": handle_analyze_session,
+    "region-tempo": handle_region_tempo,
 }

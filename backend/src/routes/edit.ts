@@ -11,6 +11,7 @@ import type { Kysely } from 'kysely';
 import type {
     ApiError, MixTemplate, SessionMix, SessionNote, SessionRegion, SessionTrack, Song, WithUnmatched,
 } from '../api/types.js';
+import { queueRegionTempo } from '../analysis/regionTempo.js';
 import { regionQuery, toSessionRegion } from '../db/regions.js';
 import type { Database } from '../db/schema.js';
 import { type AppEnv, currentUser, hasRole, requireRole, type RouteModule } from '../http.js';
@@ -218,6 +219,7 @@ export const editRoutes: RouteModule = (app, { db }) => {
             })
             .returning('id')
             .executeTakeFirstOrThrow();
+        await queueRegionTempo(db, row.id);
         return c.json(await region(db, row.id), 201);
     });
 
@@ -259,6 +261,10 @@ export const editRoutes: RouteModule = (app, { db }) => {
             })
             .where('id', '=', id)
             .execute();
+        // the old tempo was measured over the old bounds (e.g. the whole span before a split)
+        if ((startSeconds !== undefined && startSeconds !== current.startSeconds)
+            || (endSeconds !== undefined && endSeconds !== current.endSeconds))
+            await queueRegionTempo(db, id);
         return c.json(await region(db, id));
     });
 
