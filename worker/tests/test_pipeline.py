@@ -146,7 +146,7 @@ def test_full_pipeline(session_root: Path) -> None:
     # 4. completion marker
     run_row = store.analysis[("analysis-run", SID, None, None)]["data"]
     assert run_row == summary
-    assert (summary["version"], summary["regions"], summary["tracks"]) == (1, 2, 3)
+    assert (summary["version"], summary["regions"], summary["tracks"]) == (2, 2, 3)
     assert store.heartbeats > 0
 
 

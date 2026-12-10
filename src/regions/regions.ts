@@ -61,6 +61,21 @@ export function canSplit(r: SessionRegion, time: number): boolean {
     return time - r.startSeconds >= 1 && r.endSeconds - time >= 1;
 }
 
+// A region starting within this long after another ends can be merged into it;
+// further apart, it's not the same song.
+export const MERGE_REACH_SECONDS = 120;
+
+// The region right after `r` (starting at or after its end, within
+// MERGE_REACH_SECONDS), to merge into it; null if there's none.
+export function nextRegion(regions: SessionRegion[], r: SessionRegion): SessionRegion | null {
+    let best: SessionRegion | null = null;
+    for (const x of regions)
+        if (x.id !== r.id && x.startSeconds >= r.endSeconds - 1 && x.startSeconds <= r.endSeconds + MERGE_REACH_SECONDS
+            && (!best || x.startSeconds < best.startSeconds))
+            best = x;
+    return best;
+}
+
 // The song with this title (case and surrounding spaces ignored), if any.
 export function findSong(songs: Song[], title: string): Song | undefined {
     const key = title.trim().toLocaleLowerCase();

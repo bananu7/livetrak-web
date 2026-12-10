@@ -44,7 +44,8 @@ log = logging.getLogger(__name__)
 # Bump when an algorithm changes in a way that should invalidate stored results.
 PEAKS_VERSION = 1
 TEMPO_VERSION = 1
-RUN_VERSION = 1
+# 2: over-long spans re-split on the drums
+RUN_VERSION = 2
 
 
 @dataclass
@@ -104,12 +105,13 @@ def analyze_session(ctx: Context, session_id: int) -> dict[str, Any]:
     params = ctx.segment_params
     if params.frame_seconds != FRAME_SECONDS:
         raise ValueError("segment params frame_seconds must match the feature frame")
-    spans = seg.segment(levels, store.get_markers(session_id), params)
+    drums = [t for t in analysed if seg.is_drum_track(t.name)]
+    drum_levels = seg.combine_levels([features[t.id].rms for t in drums], [1.0] * len(drums)) if drums else None
+    spans = seg.segment(levels, store.get_markers(session_id), params, drum_levels)
     regions = store.replace_auto_regions(session_id, spans)
     log.info("session %d: %d song spans found, %d new auto regions", session_id, len(spans), len(regions))
 
     # 3. tempo per new region, on the drums if we know which tracks they are
-    drums = [t for t in analysed if seg.is_drum_track(t.name)]
     tempo_paths = [folder / t.file for t in (drums or analysed)]
     for region in regions:
         ctx.checkpoint()
