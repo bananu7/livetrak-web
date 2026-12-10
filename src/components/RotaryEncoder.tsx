@@ -1,4 +1,4 @@
-import { useCallback, PropsWithChildren, CSSProperties, WheelEvent} from 'react'
+import { useCallback, PropsWithChildren, WheelEvent} from 'react'
 
 // bipolar: +/- around a center zero (gain, pan)
 // unipolar: fills from the left (send levels)
@@ -36,7 +36,7 @@ export function RotaryEncoder(props: PropsWithChildren<RotaryEncoderProps>) {
 
     return (
         <div className="rotaryWrapper" onWheel={wheelHandler}>
-            <div style={{position: 'relative'}}>
+            <div className="rotaryKnob">
                 <div className={"rotary " + props.color}></div>
                 <RotaryHalo value={props.value} mode={mode} />
             </div>
@@ -77,16 +77,6 @@ export function RotaryHalo(props: { value: number, mode: RotaryMode }) {
         : props.mode === 'unipolar' ? gradientFromLeft(props.value, color)
         : gradientPoint(props.value, color);
 
-    const style : CSSProperties = {
-        width: '40px',
-        height: '40px',
-        background,
-        borderRadius: '20px',
-        border: '2px solid black',
-        boxSizing: 'border-box',
-    }
-    return (
-        <div style={style}>
-        </div>
-    )
+    // its size is the knob's, in App.css: a knob shrinks with a narrow channel
+    return <div className="rotaryHalo" style={{ background }}></div>;
 }

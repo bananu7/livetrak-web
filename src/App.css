@@ -57,35 +57,49 @@
 
 /* Channel strip */
 .strip {
-  width: 90%;
+  /* 88px in a channel at its full width; all of a narrower one */
+  width: min(100%, 88px);
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-rows: 1fr 1fr 1fr 1fr;
   grid-auto-flow: column;
-  column-gap: 5px;
+  column-gap: 2px;
   row-gap: 5px;
 
   background: linear-gradient(0deg, #2b4b85 0%, #2d4d87 100%);;
 }
 
+/* Buttons and knobs are 40px, or their column's width in a narrow channel */
 .strip button {
-    width: 40px;
+    width: min(40px, 100%);
     height: 40px;
+    padding: 0;
 }
 
 .strip .rotaryWrapper span {
   font-size: 12px;
 }
 
+.strip .rotaryKnob {
+    position: relative;
+    width: min(40px, 100%);
+    aspect-ratio: 1;
+}
+
+.strip .rotaryHalo {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    border: 2px solid black;
+    border-radius: 50%;
+}
+
 .strip .rotary {
-    top: 5px;
-    left: 5px;
+    inset: 12.5%;
     position: absolute;
     box-sizing: border-box;
     border: 2px solid black;
-    width: 30px;
-    height: 30px;
-    border-radius: 21px;
+    border-radius: 50%;
 
     background: radial-gradient(circle, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 20%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 100%);
 }

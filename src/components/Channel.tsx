@@ -33,7 +33,7 @@ export function Channel(props: ChannelProps) {
                 <SoloButton soloed={s.solo} onClick={() => set({ solo: !s.solo })} />
                 <MuteButton muted={s.mute} onClick={() => set({ mute: !s.mute })} />
             </div>
-            <div style={{display: 'flex', marginLeft: '-10px'}}>
+            <div className="faderRow">
                 <Fader setValue={pos => set({ volumeDb: faderToDb(pos) })} value={dbToFader(s.volumeDb)} />
                 <Meter name={props.name} stereo={props.stereo} />
             </div>

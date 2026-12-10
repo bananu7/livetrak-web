@@ -9,7 +9,7 @@ type ToggleButtonProps = {
 
 function ToggleButton(props: ToggleButtonProps) {
     return (
-        <div style={{width: '50%', float: props.side, display: 'flex', alignItems: 'center', flexDirection: 'column', fontSize: '12px'}}>
+        <div className={"toggleButton " + props.side}>
             <button
                 className={props.active ? props.activeClass : ""}
                 onClick={props.onClick}

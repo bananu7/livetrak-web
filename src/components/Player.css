@@ -159,6 +159,14 @@
 .stage {
     display: flex;
     gap: 16px;
+    /* A strip (a track, FX or master) is 100px. When the window is too
+       narrow for --strips of them, the side panel gives up to 80px first,
+       then the strips narrow together, down to 72px; under that the tracks
+       scroll sideways behind FX and master. With room to spare a strip
+       grows to 108px. */
+    --strip: 100px;
+    --strip-min: 72px;
+    --strip-max: 108px;
 }
 
 .stage .channels {
@@ -167,12 +175,47 @@
     /* the channels' 750px and their names under them */
     height: auto;
     padding-bottom: 30px;
+    /* FX and master have the padding on the right, to stay at the edge */
+    padding-right: 0;
     overflow-x: auto;
+}
+
+/* the strips share the mixer's width evenly */
+.stage .channels > * {
+    flex: 1 1 0;
+    min-width: var(--strip-min);
+    max-width: var(--strip-max);
+}
+
+/* FX and master: two strips, at the mixer's right edge, in view when the
+   tracks scroll */
+.stage .channels > .buses {
+    flex-grow: 2;
+    display: flex;
+    box-sizing: content-box;
+    min-width: calc(2 * var(--strip-min));
+    max-width: calc(2 * var(--strip-max));
+    margin-left: auto;
+    padding-right: 10px;
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    /* covers the tracks scrolled under it, their names included */
+    background: inherit;
+    padding-bottom: 30px;
+    margin-bottom: -30px;
+}
+
+.stage .buses > .channel {
+    flex: 1 1 0;
+    min-width: 0;
 }
 
 .sidePanel {
     flex: none;
-    width: 400px;
+    /* 400px, or what the strips at 100px (and the mixer's 20px of padding,
+       and the gap) leave of the stage, down to 320px */
+    width: clamp(320px, 100% - var(--strips) * var(--strip) - 36px, 400px);
     /* as tall as the mixer, however long its lists are */
     contain: size;
     display: flex;
@@ -195,6 +238,8 @@
     border: 1px solid #111;
     border-radius: 16px;
     box-shadow: inset 0 0 10px #222;
+    /* for the time's size */
+    container-type: inline-size;
 }
 
 .sidePanel .screenSongRow {
@@ -241,7 +286,8 @@
 }
 
 .sidePanel .screenTime {
-    font-size: 44px;
+    /* 00:00:00:00 across the screen of a narrowed side panel */
+    font-size: min(44px, 14.5cqw);
     line-height: 1.1;
     white-space: nowrap;
 }
