@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { SessionSummary } from '../../backend/src/api/types'
 import { listSessions } from '../api'
+import { sessionHash } from '../sessionLink'
 import { formatLength, groupByYear, matchesFilter, recordedDate } from '../sessions/sessionList'
 import './SessionList.css'
 
@@ -52,7 +53,7 @@ export function SessionList(props: SessionListProps) {
                                     onClick={() => props.pickSession(s.id)}
                                     onKeyDown={e => { if (e.key === 'Enter') props.pickSession(s.id); }}>
                                     <td className="date">
-                                        <a href={`#/session/${s.id}`} tabIndex={-1}>
+                                        <a href={sessionHash(s.id)} tabIndex={-1}>
                                             {date ?? <span className="undated">{s.folder}</span>}
                                         </a>
                                     </td>

@@ -83,6 +83,30 @@ describe('edit API', () => {
         expect((await send('PUT', '/api/sessions/999999/tracks', { tracks: [] })).status).toBe(404);
     });
 
+    it('queues the analysis once drum tracks are named', async () => {
+        const id = (await t.db.insertInto('sessions').values({ folder: '261001_000000' }).returning('id').executeTakeFirstOrThrow()).id;
+        const [one, two] = await t.db.insertInto('tracks').values([
+            { sessionId: id, file: 'TRACK01.m4a', channel: 1, name: '1', position: 0 },
+            { sessionId: id, file: 'TRACK02.m4a', channel: 2, name: '2', position: 1 },
+        ]).returning('id').execute();
+        const queued = () => t.db.selectFrom('jobs').select(['type', 'priority']).where('dedupeKey', '=', `analyze-session:${id}`).execute();
+        const put = async (names: [string, string]) => json<SessionTrack[]>(await send('PUT', `/api/sessions/${id}/tracks`, {
+            tracks: [{ id: one.id, name: names[0] }, { id: two.id, name: names[1] }],
+        }), 200);
+
+        // no drums: nothing to analyse
+        await put(['Gtr', '2']);
+        expect(await queued()).toEqual([]);
+        // drums named: analysed ahead of the backfill
+        const list = await put(['Gtr', 'OH']);
+        expect(list.map(tr => tr.drums)).toEqual([false, true]);
+        expect(await queued()).toEqual([{ type: 'analyze-session', priority: 10 }]);
+        // other renames leave the drums as they are and queue nothing new
+        await t.db.deleteFrom('jobs').where('dedupeKey', '=', `analyze-session:${id}`).execute();
+        await put(['Bass', 'OH']);
+        expect(await queued()).toEqual([]);
+    });
+
     it('manages songs', async () => {
         const song = await json<Song>(await send('POST', '/api/songs', { title: 'Alpha', notes: 'in D' }), 201);
         expect(song).toMatchObject({ title: 'Alpha', notes: 'in D', regionCount: 0 });

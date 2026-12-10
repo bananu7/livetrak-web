@@ -150,7 +150,7 @@ describe('session read API', () => {
                 ['TRACK09_10.m4a', 1, false, 2],
                 ['TRACK05.m4a', null, true, 1],
             ]);
-            expect(s.tracks[0]).toEqual({ id: expect.any(Number), file: 'TRACK01.m4a', channel: 1, channelCount: 1, name: 'OHL', position: 0, hidden: false, hasPeaks: false });
+            expect(s.tracks[0]).toEqual({ id: expect.any(Number), file: 'TRACK01.m4a', channel: 1, channelCount: 1, name: 'OHL', position: 0, hidden: false, hasPeaks: false, drums: true });
             expect(s.markers.map(m => [m.markerIndex, m.positionSeconds, m.label])).toEqual([[0, 12, 'start'], [1, 90.5, null]]);
             expect(s.regions.map(r => [r.startSeconds, r.songTitle, r.source])).toEqual([
                 [10, 'Alpha', 'manual'], [300, 'Zebra', 'auto'], [500, null, 'auto'],

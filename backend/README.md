@@ -57,7 +57,7 @@ anything shared, notes belong to their author.
 | Method | Path | Body | |
 |---|---|---|---|
 | PATCH | `/api/sessions/:id` | `{ title }` (null clears) | `{ id, title }` |
-| PUT | `/api/sessions/:id/tracks` | `{ tracks: [{ id, name, hidden? }] }` | Every track of the session exactly once, in mixer order; visible ones get positions 0…n-1. Returns `SessionTrack[]` |
+| PUT | `/api/sessions/:id/tracks` | `{ tracks: [{ id, name, hidden? }] }` | Every track of the session exactly once, in mixer order; visible ones get positions 0…n-1. Returns `SessionTrack[]`. Queues the session's analysis when this changes which tracks are drums (and some are) |
 | GET | `/api/songs` | – (listener) | `Song[]` with `regionCount`, by title |
 | POST | `/api/songs` | `{ title, notes? }` | 201 `Song`; 409 if the title exists |
 | PATCH, DELETE | `/api/songs/:id` | `{ title?, notes? }` | Deleting keeps the regions, unlabelled |
@@ -79,6 +79,9 @@ anything shared, notes belong to their author.
 `fxReturn` (volume dB, mute). Values are physical, not knob positions. There's
 no automation: a session's timeline is a set of snapshots pinned with
 `atSeconds` (at most one per time); unpinned mixes are just saved mixes.
+The player uses a mix with a `regionId` as that region's **song mix**: while the
+playhead is in the region, the mixer plays it (the newest one, should a region
+have several); outside song regions the mixer is the listener's own, unsaved.
 
 A session mix keys channels by track file (`TRACK09_10.m4a`) and every key must
 be a track of that session. A template (`sessionId` null) keys them by track
@@ -213,13 +216,21 @@ Per folder (`YYMMDD_HHMMSS`; anything else, and folders without track files, is 
 ## Analysis
 
 The analysis worker (`worker/`, Python) takes `analyze-session` jobs from the
-queue and writes peaks, auto song regions and tempo to the database. Uploads
-queue their session (priority 10). For the archive, or to redo sessions after
-the worker changes:
+queue and writes peaks, auto song regions and tempo to the database.
+
+It finds the songs on the drums, so **only sessions with a drum track are
+queued**: one whose name the worker's rule recognises ("Kick", "SN top", "OH L",
+"Tom 2", "Drums"…; `src/analysis/drums.ts`, kept in step with
+`worker/livetrak_worker/segment.py`). An upload queues its session (priority
+10) if it has one; otherwise, saving the track list with drum tracks named
+queues it (priority 10, and again whenever which tracks are drums changes).
+The API marks such tracks `drums: true`. For the archive, or to redo sessions
+after the worker changes:
 
 ```sh
 kubectl exec $B -- node dist/cli/analyze.js                 # every session not analysed yet (priority 0)
 kubectl exec $B -- node dist/cli/analyze.js --folder 261206_104345 --force   # redo one
+kubectl exec $B -- node dist/cli/analyze.js --without-drums  # also sessions with no drum track named
 kubectl exec $B -- node dist/cli/analyze.js --tempo          # tempo for regions that have none
 ```
 
@@ -239,7 +250,8 @@ seen and written by the user who created it (404 for anyone else).
 
 Staged files live in `UPLOAD_DIR/<batch id>/<folder>/`. Finishing renames that
 directory to `SESSION_ROOT/<folder>`, so a session folder appears complete or
-not at all, then imports it and queues an `analyze-session` job (priority 10).
+not at all, then imports it and queues an `analyze-session` job (priority 10)
+if a track is named as drums (see Analysis).
 Batches nobody has written to for 7 days are aborted by an hourly cleanup in
 the server process.
 

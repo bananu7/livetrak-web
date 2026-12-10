@@ -171,6 +171,20 @@ def test_rerun_replaces_only_unreviewed_auto_regions(session_root: Path) -> None
     assert sum(1 for k in store.analysis if k[0].startswith("peaks")) == 6
 
 
+def test_rerun_keeps_regions_with_a_mix_or_note(session_root: Path) -> None:
+    store = make_store()
+    run(store, session_root)
+    first = list(store.regions[SID])
+    first[1].attached = True  # someone saved a song mix (or a note) on song B, unreviewed
+
+    run(store, session_root)
+
+    regions = store.regions[SID]
+    assert first[1] in regions
+    assert first[0] not in regions  # untouched, so replaced
+    assert len(regions) == 2
+
+
 def test_missing_track_is_skipped_and_reported(session_root: Path) -> None:
     store = make_store()
     store.tracks[SID].append(Track(4, "TRACK99.m4a", "Gone"))

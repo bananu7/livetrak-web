@@ -22,6 +22,20 @@ export type RegionPanelProps = {
     onRegionSaved: (region: SessionRegion) => void,
     onRegionDeleted: (id: number) => void,
     onSongCreated: (song: Song) => void,
+    // the selected region's song mix
+    songMix: {
+        // null: none saved
+        saved: { authorName: string | null, updatedAt: string } | null,
+        // the mixer is on it now
+        playing: boolean,
+        // ...with changes not saved yet
+        modified: boolean,
+    },
+    songMixesOn: boolean,
+    onSongMixesOn: (on: boolean) => void,
+    onSaveSongMix: (region: SessionRegion) => Promise<void>,
+    onRemoveSongMix: (region: SessionRegion) => Promise<void>,
+    onRevertSongMix: () => void,
 };
 
 // Details of the selected song region and, for editors, the tools to review it:
@@ -128,7 +142,14 @@ export function RegionPanel(props: RegionPanelProps) {
         });
     };
 
+    const removeMix = () => {
+        if (!r || !window.confirm(`Remove the mix saved for "${regionLabel(r)}"?`))
+            return;
+        run(() => props.onRemoveSongMix(r));
+    };
+
     const t = props.projectTime;
+    const mix = props.songMix;
     const unreviewed = props.regions.filter(isUnreviewed).length;
 
     return (
@@ -138,6 +159,10 @@ export function RegionPanel(props: RegionPanelProps) {
                     ? <span>No song regions yet{props.canEdit ? '' : ' - they appear once the session is analysed'}.</span>
                     : <span>{props.regions.length} regions{unreviewed > 0 && `, ${unreviewed} not reviewed`}</span>}
                 {props.canEdit && <button disabled={busy} onClick={addRegion}>Add region at playhead</button>}
+                <label className="songMixesToggle" title="Switch the mixer to each song's saved mix while it plays">
+                    <input type="checkbox" checked={props.songMixesOn} onChange={e => props.onSongMixesOn(e.target.checked)} />
+                    Song mixes
+                </label>
             </div>
 
             {r &&
@@ -158,6 +183,24 @@ export function RegionPanel(props: RegionPanelProps) {
                                 : 'Show just this song in the timeline, with its tempo'}
                         >{props.zoomed ? 'Show whole session' : 'Zoom to song'}</button>
                         <button className="close" title="Close" onClick={() => props.onSelect(null)}>✕</button>
+                    </div>
+
+                    <div className="regionMix">
+                        <span>
+                            {mix.saved
+                                ? <>Song mix saved{mix.saved.authorName && ` by ${mix.saved.authorName}`}, {new Date(mix.saved.updatedAt).toLocaleDateString()}
+                                    {mix.playing ? (mix.modified ? ' - playing, with unsaved changes' : ' - playing') : props.songMixesOn ? '' : ' - song mixes are off'}</>
+                                : 'No song mix: the mixer stays as it is for this song'}
+                        </span>
+                        {props.canEdit && (!mix.saved || mix.modified || !mix.playing) &&
+                            <button disabled={busy} onClick={() => run(() => props.onSaveSongMix(r))}
+                                title="Everyone hears this song with the mixer as it is now">
+                                {mix.saved ? 'Update song mix' : 'Save mixer as song mix'}
+                            </button>}
+                        {mix.modified &&
+                            <button disabled={busy} onClick={props.onRevertSongMix} title="Back to the saved song mix">Revert</button>}
+                        {props.canEdit && mix.saved &&
+                            <button disabled={busy} className="danger" onClick={removeMix}>Remove mix</button>}
                     </div>
 
                     {props.canEdit &&

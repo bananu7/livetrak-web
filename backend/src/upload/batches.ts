@@ -13,7 +13,7 @@
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Kysely, sql } from 'kysely';
-import { enqueue } from '../db/jobs.js';
+import { NEW_SESSION_PRIORITY, queueSessionAnalysis } from '../analysis/backfill.js';
 import type { Database, Upload, UploadFile } from '../db/schema.js';
 import { importSession } from '../import/session.js';
 
@@ -222,8 +222,9 @@ export async function finishBatch(
         throw new UploadError(500, `import skipped ${upload.folder}: ${result.reason}`);
     const sessionId = result.sessionId;
 
-    // a fresh upload goes ahead of the backfill
-    await enqueue(db, 'analyze-session', { sessionId }, { dedupeKey: `analyze-session:${sessionId}`, priority: 10 });
+    // a fresh upload goes ahead of the backfill; without a drum track named it
+    // waits until an editor names them (the session's track list)
+    await queueSessionAnalysis(db, sessionId, { priority: NEW_SESSION_PRIORITY });
 
     await db.updateTable('uploads')
         .set({ status: 'finished', sessionId, finishedAt: sql<Date>`now()`, updatedAt: sql<Date>`now()` })

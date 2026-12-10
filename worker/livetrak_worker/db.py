@@ -248,11 +248,14 @@ class PgStore:
 
     def replace_auto_regions(self, session_id: int, spans: Sequence[Span]) -> list[Region]:
         with self.conn.transaction():
-            # Regions a person has touched (confirmed, or tagged with a song)
-            # are theirs now; only untouched proposals are ours to replace.
+            # Regions a person has touched (confirmed, tagged with a song, or
+            # given a mix or a note) are theirs now; only untouched proposals
+            # are ours to replace.
             self.conn.execute(
-                "delete from regions where session_id = %s and source = 'auto'"
-                " and confirmed_at is null and song_id is null",
+                "delete from regions r where session_id = %s and source = 'auto'"
+                " and confirmed_at is null and song_id is null"
+                " and not exists (select 1 from mixes m where m.region_id = r.id)"
+                " and not exists (select 1 from notes n where n.region_id = r.id)",
                 (session_id,),
             )
             kept = self.conn.execute(
