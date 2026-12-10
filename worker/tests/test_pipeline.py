@@ -206,6 +206,30 @@ def test_rerun_keeps_regions_with_a_mix_or_note(session_root: Path) -> None:
     assert len(regions) == 2
 
 
+def test_rerun_does_not_propose_a_rejected_region_again(session_root: Path) -> None:
+    store = make_store()
+    run(store, session_root)
+    first = list(store.regions[SID])
+    first[1].rejected = True  # a person said song B is "not a song"
+    run(store, session_root)
+
+    regions = store.regions[SID]
+    assert first[1] in regions       # the rejected row is never deleted
+    assert first[0] not in regions   # song A was untouched, so replaced...
+    live = [r for r in regions if not r.rejected]
+    assert len(live) == 1            # ...and song B was not proposed again
+    assert live[0].start == pytest.approx(first[0].start, abs=1.0)
+
+
+def test_rerun_proposes_a_different_span_over_a_rejected_one(session_root: Path) -> None:
+    # Rejected regions are hidden, so they don't block a new proposal with
+    # other bounds: here a jam someone rejected that covered both songs.
+    store = make_store()
+    store.add_region(SID, 20.0, 175.0, "auto", rejected=True)
+    run(store, session_root)
+    assert len([r for r in store.regions[SID] if not r.rejected]) == 2
+
+
 def test_missing_track_is_skipped_and_reported(session_root: Path) -> None:
     store = make_store()
     store.tracks[SID].append(Track(4, "TRACK99.m4a", "Gone"))

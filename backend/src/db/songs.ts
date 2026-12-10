@@ -14,7 +14,8 @@ export const SONG_METADATA_COLUMNS = [
 // every song with how many regions are labelled with it
 export function songQuery(db: Kysely<Database>) {
     return db.selectFrom('songs')
-        .leftJoin('regions', 'regions.songId', 'songs.id')
+        // a rejected region can't hold a song label (check constraint); said here too
+        .leftJoin('regions', join => join.onRef('regions.songId', '=', 'songs.id').on('regions.rejectedAt', 'is', null))
         .select(['songs.id', 'songs.title', 'songs.notes', ...SONG_METADATA_COLUMNS])
         .select(eb => eb.fn.count<string>('regions.id').as('regionCount'))
         .groupBy('songs.id');

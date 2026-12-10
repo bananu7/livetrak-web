@@ -9,7 +9,7 @@
 import type { Context } from 'hono';
 import type { Kysely } from 'kysely';
 import type {
-    ApiError, MixTemplate, SessionMix, SessionNote, SessionRegion, SessionTrack, WithUnmatched,
+    ApiError, MixTemplate, RejectedRegion, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionTrack, WithUnmatched,
 } from '../api/types.js';
 import { NEW_SESSION_PRIORITY, queueSessionAnalysis } from '../analysis/backfill.js';
 import { drumTrackIds, isDrumTrack } from '../analysis/drums.js';
@@ -58,6 +58,32 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
             .executeTakeFirst();
         return row ? c.json(row) : notFound(c);
     });
+
+    // Golden = an admin has checked the session by hand from end to end (every
+    // song labelled, bounds right, no false regions). The evaluation harness
+    // treats golden sessions as ground truth, hence admin only.
+    const setGolden = (golden: boolean) => async (c: Ctx) => {
+        const id = parseId(c.req.param('id') ?? '');
+        if (id === null)
+            return bad(c, 'invalid session id');
+        const row = await db.updateTable('sessions')
+            .set(golden
+                // marking a golden session again keeps who and when
+                ? eb => ({
+                    goldenAt: eb.fn.coalesce('goldenAt', eb.val(new Date())),
+                    goldenBy: eb.fn.coalesce('goldenBy', eb.val(currentUser(c).id)),
+                    updatedAt: new Date(),
+                })
+                : { goldenAt: null, goldenBy: null, updatedAt: new Date() })
+            .where('id', '=', id)
+            .returning(['id', 'goldenAt'])
+            .executeTakeFirst();
+        if (!row)
+            return notFound(c);
+        return c.json({ id: row.id, goldenAt: row.goldenAt === null ? null : iso(row.goldenAt) } satisfies SessionGolden);
+    };
+    app.put('/api/sessions/:id/golden', requireRole('admin'), setGolden(true));
+    app.delete('/api/sessions/:id/golden', requireRole('admin'), setGolden(false));
 
     // The whole track list at once: names, order and which are hidden. Sending
     // the complete list (rather than moves) keeps concurrent edits from
@@ -241,7 +267,9 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
         if (f.errors.length > 0)
             return bad(c, f.errors);
 
-        const current = await db.selectFrom('regions').select(['startSeconds', 'endSeconds']).where('id', '=', id).executeTakeFirst();
+        // a rejected region is gone as far as edits go: restore it first
+        const current = await db.selectFrom('regions').select(['startSeconds', 'endSeconds'])
+            .where('id', '=', id).where('rejectedAt', 'is', null).executeTakeFirst();
         if (!current)
             return notFound(c);
         if ((endSeconds ?? current.endSeconds) <= (startSeconds ?? current.startSeconds))
@@ -266,12 +294,79 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
         return c.json(await region(db, id));
     });
 
+    // A real delete, for mistakes (a region drawn by accident, a duplicate):
+    // the row is gone and the worker may propose that span again. For "this
+    // isn't a song", reject it instead (below).
     app.delete('/api/regions/:id', editor, async c => {
         const id = parseId(c.req.param('id'));
         if (id === null)
             return bad(c, 'invalid region id');
         const r = await db.deleteFrom('regions').where('id', '=', id).executeTakeFirst();
         return r.numDeletedRows > 0n ? c.body(null, 204) : notFound(c);
+    });
+
+    // "Not a song" (a jam, noodling, talking, tuning): the region disappears
+    // from every normal read but its row stays, as a negative example for the
+    // analysis and so the worker doesn't propose the same span again. It loses
+    // what made it a take: the song label, and its mixes and notes are detached
+    // (they stay in the session; a detached song mix is just a saved mix, a
+    // detached note keeps its time). Restoring doesn't bring those back.
+    app.post('/api/regions/:id/reject', editor, async c => {
+        const id = parseId(c.req.param('id'));
+        if (id === null)
+            return bad(c, 'invalid region id');
+        const user = currentUser(c);
+        const found = await db.transaction().execute(async trx => {
+            const row = await trx.updateTable('regions')
+                .set({ rejectedAt: new Date(), rejectedBy: user.id, songId: null, updatedAt: new Date() })
+                .where('id', '=', id)
+                .where('rejectedAt', 'is', null)
+                .returning('id')
+                .executeTakeFirst();
+            if (!row)
+                return false;
+            await trx.updateTable('mixes').set({ regionId: null, updatedAt: new Date() }).where('regionId', '=', id).execute();
+            await trx.updateTable('notes').set({ regionId: null, updatedAt: new Date() }).where('regionId', '=', id).execute();
+            return true;
+        });
+        return found ? c.body(null, 204) : notFound(c);
+    });
+
+    // Back to an ordinary, unlabelled region, confirmed by whoever restored it
+    // (a person looked at it), so re-analysis leaves it alone.
+    app.post('/api/regions/:id/restore', editor, async c => {
+        const id = parseId(c.req.param('id'));
+        if (id === null)
+            return bad(c, 'invalid region id');
+        const row = await db.updateTable('regions')
+            .set({ rejectedAt: null, rejectedBy: null, confirmedBy: currentUser(c).id, confirmedAt: new Date(), updatedAt: new Date() })
+            .where('id', '=', id)
+            .where('rejectedAt', 'is not', null)
+            .returning('id')
+            .executeTakeFirst();
+        if (!row)
+            return notFound(c);
+        return c.json(await region(db, id));
+    });
+
+    app.get('/api/sessions/:id/rejected-regions', requireRole('listener'), async c => {
+        const sessionId = parseId(c.req.param('id'));
+        if (sessionId === null)
+            return bad(c, 'invalid session id');
+        if (!await exists(db, 'sessions', sessionId))
+            return notFound(c);
+        const rows = await db.selectFrom('regions')
+            .leftJoin('users', 'users.id', 'regions.rejectedBy')
+            .select([
+                'regions.id', 'regions.startSeconds', 'regions.endSeconds', 'regions.source',
+                'regions.rejectedAt', 'regions.rejectedBy', 'users.name as rejectedByName',
+            ])
+            .where('regions.sessionId', '=', sessionId)
+            .where('regions.rejectedAt', 'is not', null)
+            .orderBy('regions.startSeconds')
+            .orderBy('regions.id')
+            .execute();
+        return c.json(rows.map((r): RejectedRegion => ({ ...r, rejectedAt: iso(r.rejectedAt!) })));
     });
 
     // --- notes ------------------------------------------------------------------------
@@ -530,7 +625,9 @@ async function exists(db: Kysely<Database>, table: 'sessions' | 'songs', id: num
 }
 
 async function regionInSession(db: Kysely<Database>, regionId: number, sessionId: number): Promise<boolean> {
-    const row = await db.selectFrom('regions').select('id').where('id', '=', regionId).where('sessionId', '=', sessionId).executeTakeFirst();
+    const row = await db.selectFrom('regions').select('id')
+        .where('id', '=', regionId).where('sessionId', '=', sessionId).where('rejectedAt', 'is', null)
+        .executeTakeFirst();
     return row !== undefined;
 }
 

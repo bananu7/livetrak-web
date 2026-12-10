@@ -11,8 +11,12 @@ export type SessionSummary = {
     // from the folder name; null if it didn't parse
     recordedAt: string | null,
     title: string | null,
+    // when an admin marked the session golden (checked by hand from end to end:
+    // every song labelled, bounds right, no false regions); null if it isn't
+    goldenAt: string | null,
     // all track rows, hidden ones included
     trackCount: number,
+    // regions rejected as "not a song" aren't counted (or listed anywhere else)
     regionCount: number,
     noteCount: number,
     // distinct titles of the songs identified in the session's regions, A-Z
@@ -63,6 +67,24 @@ export type SessionRegion = {
     // worker tracked inside the region's bounds; null if it found too few there
     // (or hasn't analysed the session)
     bpm: number | null,
+};
+
+// PUT, DELETE /api/sessions/:id/golden (admin)
+export type SessionGolden = { id: number, goldenAt: string | null };
+
+// GET /api/sessions/:id/rejected-regions: regions a person judged "not a song"
+// (POST /api/regions/:id/reject). They are in no other response; they stay in
+// the database as negative examples, and the worker won't propose them again.
+// POST /api/regions/:id/restore brings one back as an ordinary region.
+export type RejectedRegion = {
+    id: number,
+    startSeconds: number,
+    endSeconds: number,
+    source: 'auto' | 'manual',
+    rejectedAt: string,
+    rejectedBy: string | null,
+    // null when that account was deleted
+    rejectedByName: string | null,
 };
 
 // GET /api/regions/:id/tempo: the beats inside the region, from the session's

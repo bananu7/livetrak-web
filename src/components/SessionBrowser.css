@@ -274,3 +274,29 @@
     font-size: 13px;
     color: #f0c040;
 }
+
+/* Regions marked "not a song": out of the way, for editors to bring back */
+.sessionBrowser .rejected {
+    margin-top: 8px;
+    font-size: 13px;
+}
+
+.sessionBrowser .rejected summary {
+    padding: 6px 2px;
+    color: rgba(255, 255, 255, 0.55);
+    cursor: pointer;
+}
+
+.sessionBrowser .rejected summary .count {
+    margin-left: 6px;
+}
+
+.sessionBrowser .rejected .row {
+    align-items: center;
+}
+
+.sessionBrowser .rejected .btn {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 13px;
+}

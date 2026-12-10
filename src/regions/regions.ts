@@ -82,6 +82,39 @@ export function findSong<S extends Pick<Song, 'title'>>(songs: S[], title: strin
     return songs.find(s => s.title.trim().toLocaleLowerCase() === key);
 }
 
+// What a session looks like after one of its regions is rejected as "not a
+// song" (or deleted): the region is gone, and the mixes and notes that were
+// attached to it stay, attached to nothing. Mirrors what the backend does.
+export function withoutRegion<
+    S extends { regions: SessionRegion[], mixes: { regionId: number | null }[], notes: { regionId: number | null }[] },
+>(session: S, regionId: number): S {
+    const detach = <T extends { regionId: number | null }>(items: T[]): T[] =>
+        items.some(x => x.regionId === regionId)
+            ? items.map(x => x.regionId === regionId ? { ...x, regionId: null } : x)
+            : items;
+    return {
+        ...session,
+        regions: session.regions.filter(r => r.id !== regionId),
+        mixes: detach(session.mixes),
+        notes: detach(session.notes),
+    };
+}
+
+// The two ways to get rid of a region, in the words the confirm dialogs use.
+// Rejecting keeps the row as a "not a song" example; deleting is for mistakes.
+export function rejectPrompt(r: SessionRegion, time: string): string {
+    const what = r.songTitle === null ? `the region at ${time}` : `"${r.songTitle}" at ${time}`;
+    return `Mark ${what} as not a song?\n\n`
+        + 'Use this for jams, noodling, talking and tuning. It disappears from the session, '
+        + "and the analysis remembers it so it isn't suggested again. You can bring it back from the Songs tab.";
+}
+
+export function deletePrompt(r: SessionRegion, time: string): string {
+    return `Delete the song "${regionLabel(r)}" (${time})?\n\n`
+        + 'Use this for a region made by mistake. It is gone for good, and the analysis may suggest it again. '
+        + 'If it just isn\'t a song, use "Not a song" instead.';
+}
+
 function round(seconds: number): number {
     return Math.round(seconds * 10) / 10;
 }
