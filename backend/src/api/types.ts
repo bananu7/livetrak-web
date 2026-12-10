@@ -67,7 +67,19 @@ export type SessionRegion = {
     // worker tracked inside the region's bounds; null if it found too few there
     // (or hasn't analysed the session)
     bpm: number | null,
+    // for a region labelled with a song: whether it is a full take of it; null
+    // without a song
+    takeType: TakeType | null,
 };
+
+// How much of its song a take is, judged by length alone (no audio analysis):
+// - full: at least half the song's typical take length;
+// - partial: shorter than that, but 30 s or more;
+// - false-start: shorter than that and under 30 s.
+// The typical length is the median of the song's confirmed takes, leaving out
+// the short ones (backend/src/analysis/takeType.ts has the exact rule). It is
+// worked out on every read, so it follows edits at once.
+export type TakeType = 'full' | 'partial' | 'false-start';
 
 // PUT, DELETE /api/sessions/:id/golden (admin)
 export type SessionGolden = { id: number, goldenAt: string | null };
@@ -207,7 +219,17 @@ export type SessionPatch = { title: string | null };
 export type TrackListPut = { tracks: { id: number, name: string, hidden: boolean }[] };
 
 // GET /api/songs -> Song[]
-export type Song = { id: number, title: string, notes: string | null, regionCount: number } & SongMetadata;
+export type Song = {
+    id: number,
+    title: string,
+    notes: string | null,
+    // every region labelled with the song: fullTakes + partialTakes + falseStarts
+    regionCount: number,
+    // by take type (TakeType); a song's play count is its full takes
+    fullTakes: number,
+    partialTakes: number,
+    falseStarts: number,
+} & SongMetadata;
 // The original recording of a song. An editor fills it in, usually by picking
 // a MusicBrainz match (GET /api/metadata/search); nothing is set automatically.
 export type SongMetadata = {
@@ -239,6 +261,7 @@ export type SongTake = {
     source: 'auto' | 'manual',
     // someone confirmed the region (a worker guess nobody checked is false)
     confirmed: boolean,
+    takeType: TakeType,
 };
 // A note in one of the song's takes: attached to the take's region, or
 // unattached with `atSeconds` inside the take (start <= at < end).
@@ -261,7 +284,10 @@ export type SongDetail = SongMetadata & {
     id: number,
     title: string,
     notes: string | null,
-    // newest session first (undated last), then by start
+    // the song's typical take length, which takes are measured against
+    // (TakeType); null while it has no takes
+    typicalSeconds: number | null,
+    // every take, full or not; newest session first (undated last), then by start
     takes: SongTake[],
     // in take order, then by time in the take, then oldest first
     sessionNotes: SongNote[],

@@ -15,7 +15,7 @@ lockfile).
 |---|---|
 | `src/db/migrations/` | Schema, as SQL. Shared with the Python analysis worker: change it only through a new migration. |
 | `src/db/schema.ts` | Kysely types for the tables (camelCase; the DB is snake_case via `CamelCasePlugin`). |
-| `src/analysis/` | Queueing analysis (`backfill.ts`), the drum-name rule (`drums.ts`), region tempo from the beat map (`beats.ts`). |
+| `src/analysis/` | Queueing analysis (`backfill.ts`), the drum-name rule (`drums.ts`), region tempo from the beat map (`beats.ts`), take types (`takeType.ts`). |
 | `src/db/jobs.ts` | Job queue protocol: enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete, fail, requeue stale. |
 | `src/auth.ts` | Better Auth: username + password (username plugin), public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
@@ -44,12 +44,12 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 |---|---|---|---|
 | GET | `/healthz` | – | `{ ok }`; 503 if the database doesn't answer |
 | GET | `/api/sessions` | listener | `SessionSummary[]`, newest first (undated last): folder, title, `goldenAt`, track/region/note counts, song titles |
-| GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
+| GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title and `takeType`, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
 | GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beats (seconds from the session start) inside the region's current bounds, read off the session's beat map, for the player's tempo line; `{ bpm: null, beats: [] }` if the worker hasn't analysed the session or nobody plays there |
 | GET | `/api/songs/:id/cover` | listener | The song's cached cover image (JPEG, PNG or WebP); 404 without one. The URL in `coverUrl` carries a version, so it is cached for a year |
-| GET | `/api/songs/:id` | listener | `SongDetail`: the song with its metadata (artist, release, year, MusicBrainz ids, `coverUrl`, links), its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`; newest session first) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
+| GET | `/api/songs/:id` | listener | `SongDetail`: the song with its metadata (artist, release, year, MusicBrainz ids, `coverUrl`, links), its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`, `takeType`; newest session first), `typicalSeconds` (see [Take types](#take-types)) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
 | GET | `/api/songs/:id/attachments` | listener | `SongAttachment[]`, oldest first: the song's sheet music, tabs and charts |
 | GET, HEAD | `/api/song-attachments/:id/file` | listener | The file, as a download (`Content-Disposition: attachment`) |
 | GET, HEAD | `/api/song-attachments/:id/inline` | listener | PDFs and images only (404 for the rest): the same bytes with `Content-Disposition: inline`, for the song page's preview |
@@ -65,7 +65,7 @@ anything shared, notes belong to their author.
 |---|---|---|---|
 | PATCH | `/api/sessions/:id` | `{ title }` (null clears) | `{ id, title }` |
 | PUT | `/api/sessions/:id/tracks` | `{ tracks: [{ id, name, hidden? }] }` | Every track of the session exactly once, in mixer order; visible ones get positions 0…n-1. Returns `SessionTrack[]`. Queues the session's analysis when this changes which tracks are drums (and some are) |
-| GET | `/api/songs` | – (listener) | `Song[]` with `regionCount`, by title |
+| GET | `/api/songs` | – (listener) | `Song[]` by title, with `regionCount` (every region labelled with the song) and that count by [take type](#take-types): `fullTakes`, `partialTakes`, `falseStarts` |
 | POST | `/api/songs` | `{ title, notes?, …metadata }` | 201 `Song`; 409 if the title exists |
 | PATCH, DELETE | `/api/songs/:id` | `{ title?, notes?, artist?, release?, year?, mbRecordingId?, mbReleaseId?, spotifyUrl?, youtubeUrl? }` | Metadata fields: null clears. Links must be a Spotify track/album or a YouTube video link and are stored in one form. Deleting keeps the regions, unlabelled, and removes the cached cover |
 | GET | `/api/metadata/search?title=…&artist=…` | – | `{ candidates: MetadataCandidate[] }` from MusicBrainz, best first (at most 12). 503 if `METADATA_CONTACT` isn't set or MusicBrainz is busy, 502 if it answers badly, 504 if it is too slow |
@@ -110,6 +110,50 @@ Two marks tell the analysis what people have checked (migration `0005_golden_rej
 
 `DELETE /api/regions/:id` is still a real delete, for regions made by mistake:
 nothing is kept, so the worker may propose that span again.
+
+### Take types
+
+Not every region labelled with a song is the whole song: the band stops after
+the intro, or plays only the ending. Each labelled region gets a `takeType`,
+judged by its length alone (no audio analysis):
+
+- `full`: at least half the song's typical take length;
+- `partial`: shorter than that, but 30 seconds or more;
+- `false-start`: shorter than that and under 30 seconds.
+
+The song's typical length comes from its own takes:
+
+1. Its confirmed takes are used. With fewer than three confirmed, all its
+   labelled takes are used, confirmed or not (one or two confirmed takes say
+   too little: the only confirmed one may be a false start). Rejected regions
+   never count: they hold no song.
+2. Short takes must not drag the length down (a song the band keeps restarting
+   has more false starts than full takes), so it isn't a plain median. The
+   75th percentile of the lengths is found first, and the typical length is the
+   median of the takes at least half that long. It holds until three takes in
+   four are short, and one over-long region (two songs in one) barely moves it.
+
+What follows:
+
+- a song with a single take: that take is full, whatever its length;
+- a very short song: a 25-second take of a 40-second piece is full. Under 30
+  seconds only makes a false start of a take that is also under half the song;
+- a take longer than the typical length is full;
+- a region without a song has `takeType: null`.
+
+Nothing is stored. Like the tempo, the type is worked out by the query that
+reads the regions, so a new label, a split or a dragged edge changes it (and
+the type of the song's other takes, if the typical length moved) on the next
+read. The typical lengths of all songs are one grouped pass over the labelled
+regions (the partial index `regions_song`), joined into the session detail,
+the song list and the song page; no request runs it more than once. The
+numbers (half, 30 s, three confirmed takes, 75th percentile) are constants at
+the top of `src/analysis/takeType.ts`.
+
+Where it shows: `takeType` on `SessionRegion` and on a song page's takes
+(`SongDetail.takes` holds every take; the player lists the full ones and
+offers the rest), `typicalSeconds` on `SongDetail`, and the counts on `Song`.
+`regionCount` and a session's song titles still mean any labelled region.
 
 ### Mixes
 

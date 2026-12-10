@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Song } from '../../backend/src/api/types'
 import { listSongs } from '../api'
-import { sortSongs, takeCountLabel } from '../songs/songs'
+import { shortTakesLabel, sortSongs, takeCountLabel } from '../songs/songs'
 import './FolderList.css'
 import './Songs.css'
 
@@ -38,7 +38,7 @@ export function SongList(props: SongListProps) {
                         <strong>{s.title}</strong>
                         {s.artist && <span className="songArtist">{s.artist}</span>}
                     </span>
-                    <span className="takeCount">{takeCountLabel(s.regionCount)}</span>
+                    <span className="takeCount" title={shortTakesLabel(s) ? `full takes; also ${shortTakesLabel(s)}` : undefined}>{takeCountLabel(s.fullTakes)}</span>
                 </li>
             )}
         </ul>
