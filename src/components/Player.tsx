@@ -77,21 +77,27 @@ export function Player(props: PlayerProps) {
             document.title = `${session.title ?? session.folder} - livetrak-web`;
     }, [session]);
 
-    const tracks = useMemo(() => session ? mixerTracks(session.tracks) : null, [session]);
-    const markers = useMemo(() => session ? session.markers.map(m => m.positionSeconds) : [], [session]);
+    // Derived from the parts of the session they need, not the whole object:
+    // region edits replace `session` but keep its tracks, files and markers,
+    // and mustn't make the player refetch every track's peaks.
+    const sessionTracks = session?.tracks;
+    const sessionFiles = session?.files;
+    const sessionMarkers = session?.markers;
+    const tracks = useMemo(() => sessionTracks ? mixerTracks(sessionTracks) : null, [sessionTracks]);
+    const markers = useMemo(() => sessionMarkers ? sessionMarkers.map(m => m.positionSeconds) : [], [sessionMarkers]);
     const regions = useMemo(() => session?.regions ?? [], [session]);
-    const folderFiles = useMemo(() => session ? session.files.map(f => f.name) : [], [session]);
+    const folderFiles = useMemo(() => sessionFiles ? sessionFiles.map(f => f.name) : [], [sessionFiles]);
 
     // Load overview peaks for the tracks in use; sessions without peak files
     // (or before the worker got to them) just have no lanes.
     useEffect(() => {
-        if (!session)
+        if (!sessionTracks)
             return;
         let cancelled = false;
-        loadOverviewPeaks(props.sessionId, session.tracks.filter(t => !t.hidden), folderFiles)
+        loadOverviewPeaks(props.sessionId, sessionTracks.filter(t => !t.hidden), folderFiles)
             .then(loaded => { if (!cancelled) setPeaks(loaded); });
         return () => { cancelled = true; };
-    }, [session, folderFiles, props.sessionId]);
+    }, [sessionTracks, folderFiles, props.sessionId]);
 
     const projectLength = useMemo(() => sessionDuration([
         ...Array.from(peaks.values(), peaksDuration),
