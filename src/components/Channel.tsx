@@ -1,61 +1,40 @@
-import { useState, useCallback } from 'react'
 import { ChannelStrip } from './ChannelStrip.tsx'
-import { ChannelController } from '../audio'
+import type { ChannelState } from '../../backend/src/api/types'
 import { Fader } from './Fader'
 import { MuteButton, SoloButton } from './MuteButton'
 import { Meter } from './Meter'
-import { dbToGain, faderPosToDb } from '../audio/util'
+import { dbToFader, faderToDb } from '../mix/mix'
 import './Channel.css'
 
 export type AudioStatus = "ok" | "warning" | "error";
 
 export type ChannelProps = {
-    controller: ChannelController,
+    state: ChannelState,
+    onChange: (state: ChannelState) => void,
     name: string,
     status: AudioStatus,
     stereo?: boolean,
 }
 
+// One mixer channel. Its settings live in the player's mix (props.state); the
+// audio side applies them (AudioChannel).
 export function Channel(props: ChannelProps) {
-    const [muted, setMuted] = useState(false);
-    const [volume, setVolumeState] = useState(80);
-
-    const muteClick = useCallback(() => {
-        setMuted(m => {
-            props.controller.setMute(!m);
-            return(!m)
-        });
-    }, [props.controller.setMute]);
-
-    const [soloed, setSoloed] = useState(false);
-    const soloClick = useCallback(() => {
-        const s = !soloed;
-        props.controller.setSolo(s);
-        setSoloed(s);
-    }, [soloed, props.controller]);
-
-    const setVolume = useCallback((vol: number) => {
-        setVolumeState(vol);
-
-        const db = faderPosToDb(vol);
-        const gain = dbToGain(db);
-
-        props.controller.setGain(gain);
-    }, [props.controller]);
+    const s = props.state;
+    const set = (patch: Partial<ChannelState>) => props.onChange({ ...s, ...patch });
 
     const statusClass = {'ok':'toggledGreen', 'warning':'toggledYellow', 'error':'toggledRed'}[props.status];
 
     return (
         <div className="channelWrapper">
         <div className="channel">
-            <ChannelStrip controller={props.controller} />
+            <ChannelStrip state={s} onChange={props.onChange} />
             <div className={"recPlayWrapper"}><div className={"statusLamp " + statusClass} role="img" aria-label={`Status: ${props.status}`}/>ERR / PLAY</div>
             <div style={{width: '100%'}}>
-                <SoloButton soloed={soloed} onClick={soloClick} />
-                <MuteButton muted={muted} onClick={muteClick} />
+                <SoloButton soloed={s.solo} onClick={() => set({ solo: !s.solo })} />
+                <MuteButton muted={s.mute} onClick={() => set({ mute: !s.mute })} />
             </div>
             <div style={{display: 'flex', marginLeft: '-10px'}}>
-                <Fader setValue={setVolume} value={volume} />
+                <Fader setValue={pos => set({ volumeDb: faderToDb(pos) })} value={dbToFader(s.volumeDb)} />
                 <Meter name={props.name} stereo={props.stereo} />
             </div>
             <span>{props.name}</span>
@@ -63,5 +42,3 @@ export function Channel(props: ChannelProps) {
         </div>
     );
 }
-
-

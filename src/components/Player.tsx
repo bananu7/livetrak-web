@@ -1,18 +1,17 @@
-import { useState, useEffect, useCallback, useLayoutEffect, useMemo } from 'react'
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { AudioChannel } from './AudioChannel.tsx'
-import { MasterChannel } from './MasterChannel.tsx'
-import { FxChannel } from './FxChannel.tsx'
+import { FxChannel, MasterChannel } from './MasterChannel.tsx'
 import { Transport } from './Transport.tsx'
 import { Timeline } from './Timeline.tsx'
 
 import { AudioSystem } from '../audio'
-import { Me, fileUrl, getRegionTempo, getSession, hasRole, listSongs } from '../api'
+import { Me, createMix, deleteMix, fileUrl, getRegionTempo, getSession, hasRole, listSongs, patchMix } from '../api'
 import { floatToTimestring } from '../util'
 import { formatProjectTime } from '../zoom/formatProjectTime'
 
 import './Player.css'
 
-import type { RegionTempo, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
+import type { MixData, RegionTempo, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
 import type { ProjectTimeSeconds } from '../zoom/zoom_l12.ts'
 import { TrackListEditor } from './TrackListEditor.tsx'
 import { TrackMeta, isStereoTrackFile } from '../tracks/trackList'
@@ -22,6 +21,7 @@ import { RegionPanel } from './RegionPanel.tsx'
 import { formatBpm, regionAt, regionLabel, upsertRegion } from '../regions/regions'
 import { songView } from './timelineMath'
 import { tempoCurve } from '../tempo/tempoCurve'
+import { DEFAULT_CHANNEL, SongMix, defaultMix, fitMix, nextSongMix, regionMixes, sameMix } from '../mix/mix'
 
 // Used until any track's length is known.
 const FALLBACK_PROJECT_LENGTH = 2 * 60 * 60;
@@ -30,6 +30,8 @@ export type PlayerProps = {
     me: Me,
     audioSystem: AudioSystem,
     sessionId: number,
+    // open with the playhead here (a link to a song take or a note)
+    startAt?: number | null,
 }
 
 // the mixer's channels: visible tracks, in position order (the API sorts them)
@@ -57,6 +59,15 @@ export function Player(props: PlayerProps) {
     const [tempo, setTempo] = useState<{ regionId: number, data: RegionTempo | null } | null>(null);
     // song titles for labelling regions; editors only
     const [songs, setSongs] = useState<Song[]>([]);
+
+    // The mixer: inside a song region that has a mix, that song's mix (with
+    // any changes not saved yet); anywhere else the free mix, which is the
+    // listener's own and isn't saved.
+    const [freeMix, setFreeMix] = useState<MixData | null>(null);
+    const [songMix, setSongMix] = useState<SongMix | null>(null);
+    const [songMixesOn, setSongMixesOn] = useState(true);
+    const songMixRef = useRef(songMix);
+    songMixRef.current = songMix;
 
     const canEdit = hasRole(props.me, 'editor');
 
@@ -96,6 +107,15 @@ export function Player(props: PlayerProps) {
     const markers = useMemo(() => sessionMarkers ? sessionMarkers.map(m => m.positionSeconds) : [], [sessionMarkers]);
     const regions = useMemo(() => session?.regions ?? [], [session]);
     const folderFiles = useMemo(() => sessionFiles ? sessionFiles.map(f => f.name) : [], [sessionFiles]);
+    const trackFiles = useMemo(() => tracks ? tracks.map(t => t.url) : [], [tracks]);
+    const sessionMixes = session?.mixes;
+    const mixesByRegion = useMemo(() => regionMixes(sessionMixes ?? []), [sessionMixes]);
+
+    // the free mix has a channel for each track shown
+    useEffect(() => {
+        if (tracks)
+            setFreeMix(m => fitMix(m ?? defaultMix(trackFiles), trackFiles));
+    }, [tracks, trackFiles]);
 
     // Load overview peaks for the tracks in use; sessions without peak files
     // (or before the worker got to them) just have no lanes.
@@ -166,6 +186,41 @@ export function Player(props: PlayerProps) {
         return { segments, bpm: songBpm ?? songTempo.data.bpm, note: segments.length > 0 ? null : 'no tempo measured for this song' };
     }, [songTempo, songBpm, songStart, songEnd]);
 
+    const playingId = regionAt(regions, displayedProjectTime)?.id ?? null;
+
+    // A link with a time: once the session is loaded, put the playhead there
+    // and select the song playing there. Again if the link's time changes.
+    const startedAt = useRef<number | null>(null);
+    const startAt = props.startAt ?? null;
+    const loaded = session !== null;
+    useEffect(() => {
+        if (!loaded || startAt === null || startedAt.current === startAt)
+            return;
+        startedAt.current = startAt;
+        props.audioSystem.update({ position: startAt });
+        setDisplayedProjectTime(startAt);
+        const there = regionAt(regions, startAt);
+        if (there)
+            setSelectedRegionId(there.id);
+    }, [loaded, startAt, regions, props.audioSystem]);
+
+    // switch to a song's mix when the playhead enters it, and back to the free
+    // mix when it leaves
+    useEffect(() => {
+        if (freeMix)
+            setSongMix(prev => nextSongMix(prev, playingId, songMixesOn, mixesByRegion, trackFiles, freeMix));
+    }, [playingId, songMixesOn, mixesByRegion, trackFiles, freeMix]);
+
+    const mix = songMix?.current ?? freeMix;
+
+    // a change on the mixer goes to whichever mix is playing
+    const changeMix = useCallback((update: (m: MixData) => MixData) => {
+        if (songMixRef.current)
+            setSongMix(s => s && { ...s, current: update(s.current) });
+        else
+            setFreeMix(m => m && update(m));
+    }, []);
+
     const setRegions = useCallback((update: (regions: SessionRegion[]) => SessionRegion[]) => {
         setSession(s => s && { ...s, regions: update(s.regions) });
     }, []);
@@ -195,7 +250,7 @@ export function Player(props: PlayerProps) {
         );
     }
 
-    if (!session || !tracks) {
+    if (!session || !tracks || !mix) {
         return <span>Loading tracks...</span>;
     }
 
@@ -219,6 +274,8 @@ export function Player(props: PlayerProps) {
             url={fileUrl(session.id, t.url)}
             key={t.url}
             onDuration={seconds => onTrackDuration(t.url, seconds)}
+            state={mix.channels[t.url] ?? DEFAULT_CHANNEL}
+            onChange={state => changeMix(m => ({ ...m, channels: { ...m.channels, [t.url]: state } }))}
         />
     );
 
@@ -245,6 +302,31 @@ export function Player(props: PlayerProps) {
     };
 
     const playing = regionAt(regions, displayedProjectTime);
+    const playingMix = songMix ? regions.find(r => r.id === songMix.regionId) ?? null : null;
+
+    // Save the mixer as a song region's mix: everyone hears it whenever that
+    // song plays.
+    const saveSongMix = async (r: SessionRegion) => {
+        const data = mix;
+        const existing = mixesByRegion.get(r.id);
+        const saved = existing
+            ? await patchMix(existing.id, { name: regionLabel(r), data, songId: r.songId })
+            : await createMix(session.id, { name: regionLabel(r), data, regionId: r.id, songId: r.songId });
+        setSession(s => s && { ...s, mixes: [saved, ...s.mixes.filter(m => m.id !== saved.id)] });
+        if (playingId === r.id)
+            setSongMix({ regionId: r.id, mixId: saved.id, saved: data, current: data });
+    };
+
+    const removeSongMix = async (r: SessionRegion) => {
+        const existing = mixesByRegion.get(r.id);
+        if (!existing)
+            return;
+        await deleteMix(existing.id);
+        setSession(s => s && { ...s, mixes: s.mixes.filter(m => m.id !== existing.id) });
+    };
+
+    const selectedMix = selectedRegion ? mixesByRegion.get(selectedRegion.id) ?? null : null;
+    const selectedPlaying = songMix !== null && songMix.regionId === selectedRegion?.id;
 
     // songs and Zoom markers, in time order
     const sideList = [
@@ -257,8 +339,10 @@ export function Player(props: PlayerProps) {
             <div style={{display:'flex', height: "780px"}}>
                 <div className="channels">
                     {channels}
-                    <FxChannel controller={fxChannelController} />
-                    <MasterChannel controller={masterChannelController} />
+                    <FxChannel controller={fxChannelController} state={mix.fxReturn}
+                        onChange={fxReturn => changeMix(m => ({ ...m, fxReturn }))} />
+                    <MasterChannel controller={masterChannelController} state={mix.master}
+                        onChange={master => changeMix(m => ({ ...m, master }))} />
                 </div>
 
                 <div className="transport">
@@ -267,6 +351,14 @@ export function Player(props: PlayerProps) {
                         <span className="inverted" title={session.folder}>{session.title ?? session.folder}</span>
                         <br />
                         <span id="playbackPosition">{floatToTimestring(displayedProjectTime)}</span>
+                        <br />
+                        <span className="mixStatus" title={playingMix
+                            ? 'The mixer follows the mix saved for this song'
+                            : "The mixer is your own; it isn't saved"}>
+                            {playingMix
+                                ? `MIX: ${regionLabel(playingMix).toUpperCase()}${sameMix(songMix!.current, songMix!.saved) ? '' : ' *'}`
+                                : 'FREE MIX'}
+                        </span>
                     </div>
                     <Transport audioSystem={props.audioSystem} />
                     {canEdit && <button className="editTracks" onClick={() => setEditing(true)}>Edit tracks</button>}
@@ -295,6 +387,7 @@ export function Player(props: PlayerProps) {
                                             <span className="itemTime">{formatProjectTime(item.time)}</span>
                                             <span className="itemName">{regionLabel(item.region)}</span>
                                             {formatBpm(item.region.bpm) && <span className="itemBpm">{formatBpm(item.region.bpm)}</span>}
+                                            {mixesByRegion.has(item.region.id) && <span className="itemMix" title="This song has a saved mix">MIX</span>}
                                         </div>
                                     </li>
                                     : <li key={item.key} onClick={() => setProjectTime(item.time)} title="Zoom marker">
@@ -336,6 +429,16 @@ export function Player(props: PlayerProps) {
                 onRegionSaved={r => setRegions(rs => upsertRegion(rs, r))}
                 onRegionDeleted={id => { setRegions(rs => rs.filter(r => r.id !== id)); if (id === selectedRegionId) selectRegionId(null); }}
                 onSongCreated={song => setSongs(ss => [...ss, song].sort((a, b) => a.title.localeCompare(b.title)))}
+                songMix={{
+                    saved: selectedMix && { authorName: selectedMix.authorName, updatedAt: selectedMix.updatedAt },
+                    playing: selectedPlaying,
+                    modified: selectedPlaying && !sameMix(songMix!.current, songMix!.saved),
+                }}
+                songMixesOn={songMixesOn}
+                onSongMixesOn={setSongMixesOn}
+                onSaveSongMix={saveSongMix}
+                onRemoveSongMix={removeSongMix}
+                onRevertSongMix={() => setSongMix(s => s && { ...s, current: s.saved })}
             />
         </div>
     );

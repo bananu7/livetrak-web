@@ -26,7 +26,7 @@ export function Fader(props: FaderProps) {
             newVal = newVal > steps ? steps : newVal;
             props.setValue(newVal);
         }
-    }, [props.value]);
+    }, [props.value, props.setValue]);
 
     const className = "fader" + (props.color ? (" " + props.color) : "");
 

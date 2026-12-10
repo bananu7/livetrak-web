@@ -19,6 +19,8 @@ class FakeRegion:
     confidence: float | None = None
     confirmed: bool = False
     song_id: int | None = None
+    # a mix or a note is attached to it
+    attached: bool = False
 
 
 @dataclass
@@ -64,7 +66,7 @@ class FakeStore:
 
     def replace_auto_regions(self, session_id: int, spans: Sequence[Span]) -> list[Region]:
         removed = {r.id for r in self.regions.get(session_id, [])
-                   if r.source == "auto" and not r.confirmed and r.song_id is None}
+                   if r.source == "auto" and not r.confirmed and r.song_id is None and not r.attached}
         kept = [r for r in self.regions.get(session_id, []) if r.id not in removed]
         # ON DELETE CASCADE from regions to analysis
         self.analysis = {k: v for k, v in self.analysis.items() if k[3] not in removed}

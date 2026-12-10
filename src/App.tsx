@@ -8,6 +8,7 @@ import { SongList } from './components/SongList.tsx'
 import { SongPage } from './components/SongPage.tsx'
 import { Player } from './components/Player.tsx'
 import { Upload } from './components/Upload.tsx'
+import { parseSessionHash, sessionHash } from './sessionLink.ts'
 import { WorkerStatus } from './components/WorkerStatus.tsx'
 import { AudioSystem } from './audio'
 
@@ -16,13 +17,13 @@ let audioSystem : AudioSystem|null = null;
 
 // The page lives in the URL hash (#/session/12, #/upload), so reloading or
 // sharing a link keeps it and the browser's back button returns to the list.
-type Route = { kind: 'list' } | { kind: 'session', id: number } | { kind: 'upload' } | { kind: 'jobs' }
+type Route = { kind: 'list' } | { kind: 'session', id: number, at: number | null } | { kind: 'upload' } | { kind: 'jobs' }
     | { kind: 'songs' } | { kind: 'song', id: number };
 
 function routeFromHash(): Route {
-    const m = /^#\/session\/(\d+)$/.exec(window.location.hash);
-    if (m)
-        return { kind: 'session', id: Number(m[1]) };
+    const session = parseSessionHash(window.location.hash);
+    if (session)
+        return { kind: 'session', ...session };
     const song = /^#\/song\/(\d+)$/.exec(window.location.hash);
     if (song)
         return { kind: 'song', id: Number(song[1]) };
@@ -61,7 +62,7 @@ function App() {
     }, []);
 
     const pickSession = (id: number) => {
-        window.location.hash = `#/session/${id}`;
+        window.location.hash = sessionHash(id);
     };
 
     const logOut = async () => {
@@ -150,7 +151,7 @@ function App() {
         );
     }
 
-    return (<Player key={route.id} me={me} audioSystem={audioSystem} sessionId={route.id} />);
+    return (<Player key={route.id} me={me} audioSystem={audioSystem} sessionId={route.id} startAt={route.at} />);
 }
 
 export default App;

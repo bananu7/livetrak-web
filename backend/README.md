@@ -79,6 +79,9 @@ anything shared, notes belong to their author.
 `fxReturn` (volume dB, mute). Values are physical, not knob positions. There's
 no automation: a session's timeline is a set of snapshots pinned with
 `atSeconds` (at most one per time); unpinned mixes are just saved mixes.
+The player uses a mix with a `regionId` as that region's **song mix**: while the
+playhead is in the region, the mixer plays it (the newest one, should a region
+have several); outside song regions the mixer is the listener's own, unsaved.
 
 A session mix keys channels by track file (`TRACK09_10.m4a`) and every key must
 be a track of that session. A template (`sessionId` null) keys them by track

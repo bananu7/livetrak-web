@@ -3,8 +3,8 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    JobsOverview, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionRegion, SessionSummary, SessionTrack, Song, SongInput,
-    SongDetail, TrackListPut, UploadBatch, UploadDeclaration,
+    JobsOverview, MixInput, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionMix, SessionRegion, SessionSummary, SessionTrack,
+    Song, SongDetail, SongInput, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
 export type Role = 'listener' | 'editor' | 'admin';
@@ -123,6 +123,20 @@ export function deleteRegion(id: number): Promise<void> {
 // the beats the analysis worker tracked in a region; empty if it hasn't
 export function getRegionTempo(id: number): Promise<RegionTempo> {
     return request(`/api/regions/${id}/tempo`);
+}
+
+// --- mixes (writes need editor) -------------------------------------------------
+
+export function createMix(sessionId: number, body: MixInput): Promise<SessionMix> {
+    return request(`/api/sessions/${sessionId}/mixes`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function patchMix(id: number, body: Partial<MixInput>): Promise<SessionMix> {
+    return request(`/api/mixes/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export function deleteMix(id: number): Promise<void> {
+    return request(`/api/mixes/${id}`, { method: 'DELETE' });
 }
 
 // Bounded so a request stuck in the browser's connection queue surfaces as

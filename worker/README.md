@@ -47,7 +47,7 @@ The job reads the region's bounds again after measuring. If they moved in the me
 
 `analysis` rows are upserted on `(kind, session_id, track_id, region_id)`; that unique constraint has NULLS NOT DISTINCT. Each step's `version` constant is in `jobs.py`; bump it when an algorithm changes.
 
-On a re-run, the worker deletes only the session's auto regions that nobody has confirmed or tagged with a song: `source='auto' AND confirmed_at IS NULL AND song_id IS NULL`. Their tempo rows cascade with them. The worker then inserts the new proposals, skipping any that overlap a region that remains (manual or confirmed).
+On a re-run, the worker deletes only the session's auto regions that nobody has confirmed, tagged with a song, or attached a mix or note to: `source='auto' AND confirmed_at IS NULL AND song_id IS NULL`, and no row in `mixes` or `notes` points at it. Their tempo rows cascade with them. The worker then inserts the new proposals, skipping any that overlap a region that remains (manual or confirmed).
 
 ## Re-running a session
 
