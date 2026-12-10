@@ -16,6 +16,10 @@ export function overviewPeaksFile(track: string): string {
     return track.replace(/\.[^.]+$/, '') + '.peaks-overview.dat';
 }
 
+export function fullPeaksFile(track: string): string {
+    return track.replace(/\.[^.]+$/, '') + '.peaks.dat';
+}
+
 // Returns null for anything that isn't a v2, 8-bit, mono peaks file.
 export function parsePeaks(buffer: ArrayBuffer): Peaks | null {
     if (buffer.byteLength < HEADER_BYTES)
@@ -38,22 +42,25 @@ export function peaksDuration(p: Peaks): number {
     return (p.data.length / 2) * p.samplesPerPixel / p.sampleRate;
 }
 
-// Reduces peaks to `width` pixel columns covering [0, duration) seconds of the
-// session. Columns past the end of the track are null.
-export function peakColumns(p: Peaks, duration: number, width: number): ({ min: number, max: number } | null)[] {
+// Reduces peaks to `width` pixel columns covering [start, end) seconds of the
+// session. Columns before the start or past the end of the track are null.
+export function peakColumns(p: Peaks, start: number, end: number, width: number): ({ min: number, max: number } | null)[] {
     const out: ({ min: number, max: number } | null)[] = new Array(width).fill(null);
-    if (width <= 0 || duration <= 0)
+    const span = end - start;
+    if (width <= 0 || !(span > 0))
         return out;
     const pixels = p.data.length / 2;
     const peaksPerSecond = p.sampleRate / p.samplesPerPixel;
     for (let x = 0; x < width; x++) {
-        const start = Math.floor(x / width * duration * peaksPerSecond);
+        const from = Math.floor((start + x / width * span) * peaksPerSecond);
         // always cover at least one peak, so zoomed-in columns aren't empty
-        const end = Math.max(start + 1, Math.floor((x + 1) / width * duration * peaksPerSecond));
-        if (start >= pixels)
+        const to = Math.max(from + 1, Math.floor((start + (x + 1) / width * span) * peaksPerSecond));
+        if (from >= pixels)
             break;
+        if (to <= 0)
+            continue;
         let min = 127, max = -128;
-        for (let i = start; i < Math.min(end, pixels); i++) {
+        for (let i = Math.max(0, from); i < Math.min(to, pixels); i++) {
             const lo = p.data[i * 2], hi = p.data[i * 2 + 1];
             if (lo < min) min = lo;
             if (hi > max) max = hi;

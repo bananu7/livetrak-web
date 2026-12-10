@@ -57,6 +57,15 @@ export type SessionRegion = {
     bpm: number | null,
 };
 
+// GET /api/regions/:id/tempo: what the analysis worker's beat tracker found
+// in the region. Empty when it hasn't run (regions added by hand have none).
+export type RegionTempo = {
+    bpm: number | null,
+    // beat times in seconds from the session start, ascending; the worker
+    // only tracks the first minutes of a long region
+    beats: number[],
+};
+
 export type SessionNote = {
     id: number,
     regionId: number | null,

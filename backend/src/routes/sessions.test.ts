@@ -382,6 +382,17 @@ describe('session read API', () => {
             const withTempo = await (await t.request(`/api/sessions/${sessionId}`, { as: 'listener' })).json() as SessionDetail;
             expect(withTempo.regions.map(r => [r.startSeconds, r.bpm])).toEqual([[10, null], [300, 123.5], [500, null]]);
 
+            // and its beats, for the tempo line
+            const tempo = await t.request(`/api/regions/${region.id}/tempo`, { as: 'listener' });
+            expect(tempo.status).toBe(200);
+            expect(await tempo.json()).toEqual({ bpm: 123.5, beats: [300.1] });
+            // a region the worker hasn't measured
+            const other = withTempo.regions.find(r => r.startSeconds === 500)!;
+            expect(await (await t.request(`/api/regions/${other.id}/tempo`, { as: 'listener' })).json()).toEqual({ bpm: null, beats: [] });
+            expect((await t.request('/api/regions/999999/tempo', { as: 'listener' })).status).toBe(404);
+            expect((await t.request('/api/regions/x/tempo', { as: 'listener' })).status).toBe(400);
+            expect((await t.request(`/api/regions/${region.id}/tempo`)).status).toBe(401);
+
             // wrong session, unknown resolution, signed out
             expect((await t.request(`/api/sessions/${olderId}/tracks/${track.id}/peaks/overview`, { as: 'listener' })).status).toBe(404);
             expect((await t.request(`${url}/huge`, { as: 'listener' })).status).toBe(400);

@@ -44,6 +44,7 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
+| GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beat times (seconds from the session start) the analysis worker tracked in the region, for the player's tempo line; `{ bpm: null, beats: [] }` if it hasn't measured the region |
 
 ### Editing
 

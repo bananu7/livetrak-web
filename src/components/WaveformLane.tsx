@@ -5,15 +5,17 @@ export type WaveformLaneProps = {
     name: string,
     // null: no peaks file (yet) for this track
     peaks: Peaks | null,
-    // seconds spanned by the lane's full width (the session length)
-    duration: number,
+    // the session time, in seconds, at the lane's left and right edges
+    start: number,
+    end: number,
 };
 
 const WAVE_COLOR = '#4ec144';
 const AXIS_COLOR = '#444';
 
-// One track's overview waveform across the whole session. Only redraws when
-// its size, peaks or the session length change, not on playback position.
+// One track's waveform across the timeline's view (the whole session, or one
+// song). Only redraws when its size, peaks or the view change, not on
+// playback position.
 export const WaveformLane = memo(function WaveformLane(props: WaveformLaneProps) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [size, setSize] = useState({ width: 0, height: 0 });
@@ -49,7 +51,7 @@ export const WaveformLane = memo(function WaveformLane(props: WaveformLaneProps)
         if (!props.peaks)
             return;
         ctx.fillStyle = WAVE_COLOR;
-        const columns = peakColumns(props.peaks, props.duration, w);
+        const columns = peakColumns(props.peaks, props.start, props.end, w);
         const scale = (h / 2 - 1) / 128;
         for (let x = 0; x < columns.length; x++) {
             const c = columns[x];
@@ -59,7 +61,7 @@ export const WaveformLane = memo(function WaveformLane(props: WaveformLaneProps)
             const bottom = mid - c.min * scale;
             ctx.fillRect(x, top, 1, Math.max(1, bottom - top));
         }
-    }, [size, props.peaks, props.duration]);
+    }, [size, props.peaks, props.start, props.end]);
 
     return (
         <div className="waveformLane">

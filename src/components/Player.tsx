@@ -6,20 +6,22 @@ import { Transport } from './Transport.tsx'
 import { Timeline } from './Timeline.tsx'
 
 import { AudioSystem } from '../audio'
-import { Me, fileUrl, getSession, hasRole, listSongs } from '../api'
+import { Me, fileUrl, getRegionTempo, getSession, hasRole, listSongs } from '../api'
 import { floatToTimestring } from '../util'
 import { formatProjectTime } from '../zoom/formatProjectTime'
 
 import './Player.css'
 
-import type { SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
+import type { RegionTempo, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
 import type { ProjectTimeSeconds } from '../zoom/zoom_l12.ts'
 import { TrackListEditor } from './TrackListEditor.tsx'
 import { TrackMeta, isStereoTrackFile } from '../tracks/trackList'
 import { Peaks, peaksDuration, sessionDuration } from '../peaks/peaks'
-import { loadOverviewPeaks } from '../peaks/loadPeaks'
+import { loadPeaks } from '../peaks/loadPeaks'
 import { RegionPanel } from './RegionPanel.tsx'
 import { formatBpm, regionAt, regionLabel, upsertRegion } from '../regions/regions'
+import { songView } from './timelineMath'
+import { tempoCurve } from '../tempo/tempoCurve'
 
 // Used until any track's length is known.
 const FALLBACK_PROJECT_LENGTH = 2 * 60 * 60;
@@ -46,6 +48,13 @@ export function Player(props: PlayerProps) {
     const [audioDurations, setAudioDurations] = useState<Record<string, number>>({});
 
     const [selectedRegionId, setSelectedRegionId] = useState<number | null>(null);
+    // the timeline shows just the selected song instead of the whole session
+    const [zoomed, setZoomed] = useState(false);
+    // finer waveforms for the zoomed timeline, by track file; loaded the
+    // first time it is zoomed
+    const [fullPeaks, setFullPeaks] = useState<{ sessionId: number, peaks: Map<string, Peaks> } | null>(null);
+    // the selected song's beats, for the zoomed timeline's tempo line
+    const [tempo, setTempo] = useState<{ regionId: number, data: RegionTempo | null } | null>(null);
     // song titles for labelling regions; editors only
     const [songs, setSongs] = useState<Song[]>([]);
 
@@ -94,19 +103,68 @@ export function Player(props: PlayerProps) {
         if (!sessionTracks)
             return;
         let cancelled = false;
-        loadOverviewPeaks(props.sessionId, sessionTracks.filter(t => !t.hidden), folderFiles)
+        loadPeaks(props.sessionId, sessionTracks.filter(t => !t.hidden), folderFiles)
             .then(loaded => { if (!cancelled) setPeaks(loaded); });
         return () => { cancelled = true; };
     }, [sessionTracks, folderFiles, props.sessionId]);
+
+    // The overview peaks are too coarse for a single song (a third of a
+    // second each), so a zoomed timeline draws the full-resolution ones.
+    // They are a few hundred kB per track: only fetched once zoomed.
+    useEffect(() => {
+        if (!zoomed || !sessionTracks)
+            return;
+        let cancelled = false;
+        loadPeaks(props.sessionId, sessionTracks.filter(t => !t.hidden), folderFiles, 'full')
+            .then(loaded => { if (!cancelled) setFullPeaks({ sessionId: props.sessionId, peaks: loaded }); });
+        return () => { cancelled = true; };
+    }, [zoomed, sessionTracks, folderFiles, props.sessionId]);
+
+    useEffect(() => {
+        if (!zoomed || selectedRegionId === null)
+            return;
+        let cancelled = false;
+        getRegionTempo(selectedRegionId).then(
+            data => { if (!cancelled) setTempo({ regionId: selectedRegionId, data }); },
+            e => {
+                console.error('Failed to load tempo', e);
+                if (!cancelled) setTempo({ regionId: selectedRegionId, data: null });
+            },
+        );
+        return () => { cancelled = true; };
+    }, [zoomed, selectedRegionId]);
 
     const projectLength = useMemo(() => sessionDuration([
         ...Array.from(peaks.values(), peaksDuration),
         ...Object.values(audioDurations),
     ]) ?? FALLBACK_PROJECT_LENGTH, [peaks, audioDurations]);
 
+    const selectedRegion = useMemo(() => regions.find(r => r.id === selectedRegionId) ?? null, [regions, selectedRegionId]);
+    // zoomed into the selected song: its bounds, with a little room around them
+    const songStart = zoomed ? selectedRegion?.startSeconds : undefined;
+    const songEnd = zoomed ? selectedRegion?.endSeconds : undefined;
+    const view = useMemo(() => songStart !== undefined && songEnd !== undefined
+        ? songView({ startSeconds: songStart, endSeconds: songEnd }, projectLength)
+        : undefined, [songStart, songEnd, projectLength]);
+
+    const detailPeaks = view && fullPeaks?.sessionId === props.sessionId ? fullPeaks.peaks : null;
     const lanes = useMemo(() => tracks && peaks.size > 0
-        ? tracks.map(t => ({ key: t.url, name: t.name, peaks: peaks.get(t.url) ?? null }))
-        : undefined, [tracks, peaks]);
+        ? tracks.map(t => ({ key: t.url, name: t.name, peaks: detailPeaks?.get(t.url) ?? peaks.get(t.url) ?? null }))
+        : undefined, [tracks, peaks, detailPeaks]);
+
+    const songTempo = tempo && tempo.regionId === selectedRegionId ? tempo : null;
+    const songBpm = selectedRegion?.bpm ?? null;
+    const timelineTempo = useMemo(() => {
+        if (songStart === undefined || songEnd === undefined)
+            return null;
+        if (!songTempo)
+            return { segments: [], bpm: songBpm, note: 'loading tempo…' };
+        if (!songTempo.data)
+            return { segments: [], bpm: songBpm, note: "couldn't load the tempo" };
+        // beats of the song as it is now, should its edges have been moved since
+        const segments = tempoCurve(songTempo.data.beats.filter(b => b >= songStart && b <= songEnd));
+        return { segments, bpm: songBpm ?? songTempo.data.bpm, note: segments.length > 0 ? null : 'no tempo measured for this song' };
+    }, [songTempo, songBpm, songStart, songEnd]);
 
     const setRegions = useCallback((update: (regions: SessionRegion[]) => SessionRegion[]) => {
         setSession(s => s && { ...s, regions: update(s.regions) });
@@ -179,8 +237,14 @@ export function Player(props: PlayerProps) {
         setProjectTime(r.startSeconds);
     };
 
+    // without a song to show, the timeline goes back to the whole session
+    const selectRegionId = (id: number | null) => {
+        setSelectedRegionId(id);
+        if (id === null)
+            setZoomed(false);
+    };
+
     const playing = regionAt(regions, displayedProjectTime);
-    const selectedRegion = regions.find(r => r.id === selectedRegionId) ?? null;
 
     // songs and Zoom markers, in time order
     const sideList = [
@@ -248,6 +312,8 @@ export function Player(props: PlayerProps) {
                 regions={regions}
                 selectedRegionId={selectedRegionId}
                 onSelectRegion={selectRegion}
+                view={view}
+                tempo={timelineTempo}
             />
 
             <RegionPanel
@@ -258,10 +324,12 @@ export function Player(props: PlayerProps) {
                 songs={songs}
                 projectTime={displayedProjectTime}
                 projectLength={projectLength}
-                onSelect={setSelectedRegionId}
+                zoomed={view !== undefined}
+                onZoom={setZoomed}
+                onSelect={selectRegionId}
                 onSeek={setProjectTime}
                 onRegionSaved={r => setRegions(rs => upsertRegion(rs, r))}
-                onRegionDeleted={id => { setRegions(rs => rs.filter(r => r.id !== id)); setSelectedRegionId(null); }}
+                onRegionDeleted={id => { setRegions(rs => rs.filter(r => r.id !== id)); if (id === selectedRegionId) selectRegionId(null); }}
                 onSongCreated={song => setSongs(ss => [...ss, song].sort((a, b) => a.title.localeCompare(b.title)))}
             />
         </div>

@@ -3,7 +3,7 @@
 
 import { sql } from 'kysely';
 import type {
-    ApiError, SessionDetail, SessionMarker, SessionMix, SessionNote, SessionSummary, SessionTrack,
+    ApiError, RegionTempo, SessionDetail, SessionMarker, SessionMix, SessionNote, SessionSummary, SessionTrack,
 } from '../api/types.js';
 import { listServableFiles, resolveFileInFolder, resolveSessionFolder, serveFile } from '../files.js';
 import { regionQuery, toSessionRegion } from '../db/regions.js';
@@ -153,6 +153,23 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
         return serveFile(c.req.raw, path, name);
     });
 
+    // Beats the analysis worker tracked in a region, for the player's tempo line.
+    app.get('/api/regions/:id/tempo', requireRole('listener'), async c => {
+        const id = parseId(c.req.param('id'));
+        if (id === null)
+            return c.json({ error: 'invalid region id' } satisfies ApiError, 400);
+        const row = await db.selectFrom('regions')
+            .leftJoin('analysis', join => join
+                .onRef('analysis.regionId', '=', 'regions.id')
+                .on('analysis.kind', '=', 'tempo'))
+            .select(['regions.id', 'analysis.data'])
+            .where('regions.id', '=', id)
+            .executeTakeFirst();
+        if (!row)
+            return c.json(notFound(), 404);
+        return c.json(toRegionTempo(row.data));
+    });
+
     // Waveform peaks computed by the analysis worker (audiowaveform v2 .dat,
     // 8-bit mono): `overview` (16384 samples per pixel) or `full` (1024).
     app.get('/api/sessions/:id/tracks/:trackId/peaks/:resolution', requireRole('listener'), async c => {
@@ -178,5 +195,15 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
         return c.body(new Uint8Array(row.blob), 200, { ...headers, 'content-type': 'application/octet-stream' });
     });
 };
+
+// The worker's `tempo` analysis row, read defensively: it is free-form JSON.
+function toRegionTempo(data: unknown): RegionTempo {
+    const d = (typeof data === 'object' && data !== null ? data : {}) as { bpm?: unknown, beats?: unknown };
+    const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+    return {
+        bpm: finite(d.bpm) && d.bpm > 0 ? d.bpm : null,
+        beats: Array.isArray(d.beats) ? d.beats.filter(finite).sort((a, b) => a - b) : [],
+    };
+}
 
 const PEAKS_KINDS: Record<string, string> = { overview: 'peaks-overview', full: 'peaks' };
