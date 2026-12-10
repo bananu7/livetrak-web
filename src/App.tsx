@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import './App.css'
 
 import { Me, getMe, hasRole, signOut } from './api'
+import { AppHeader, HeaderPage } from './components/AppHeader.tsx'
 import { Login } from './components/Login.tsx'
 import { SessionList } from './components/SessionList.tsx'
 import { SongList } from './components/SongList.tsx'
@@ -95,62 +96,48 @@ function App() {
     if (!audioSystem)
         return <span>Creating audio system...</span>;
 
-    if (route.kind === 'upload' && hasRole(me, 'editor')) {
-        return (
-            <div>
-                <p><a href="#/">◀ Sessions</a></p>
-                <Upload onDone={pickSession} />
-            </div>
-        );
-    }
+    if (route.kind === 'session')
+        return (<Player key={route.id} me={me} audioSystem={audioSystem} sessionId={route.id} />);
 
-    if (route.kind === 'songs') {
-        return (
-            <div>
-                <p><a href="#/">◀ Sessions</a></p>
+    let page: HeaderPage = 'sessions';
+    let content;
+    if (route.kind === 'upload' && hasRole(me, 'editor')) {
+        page = 'upload';
+        content = <Upload onDone={pickSession} />;
+    } else if (route.kind === 'songs') {
+        page = 'songs';
+        content = (
+            <>
                 <h2>Songs</h2>
                 <SongList pickSong={id => { window.location.hash = `#/song/${id}`; }} />
-            </div>
+            </>
         );
-    }
-
-    if (route.kind === 'song') {
-        return (
-            <div>
-                <p><a href="#/">◀ Sessions</a> · <a href="#/songs">Songs</a></p>
+    } else if (route.kind === 'song') {
+        page = 'songs';
+        content = (
+            <>
+                <p><a href="#/songs">◀ Songs</a></p>
                 <SongPage key={route.id} songId={route.id} />
-            </div>
+            </>
         );
+    } else if (route.kind === 'jobs' && hasRole(me, 'admin')) {
+        page = 'jobs';
+        content = <WorkerStatus />;
+    } else {
+        content = <SessionList pickSession={pickSession} />;
     }
 
-    if (route.kind === 'jobs' && hasRole(me, 'admin')) {
-        return (
-            <div>
-                <p><a href="#/">◀ Sessions</a></p>
-                <WorkerStatus />
-            </div>
-        );
-    }
-
-    if (route.kind !== 'session') {
-        return (
-            <div>
-                <h1>livetrak-web</h1>
-                <p className="account">
-                    Signed in as <strong>{me.name}</strong> · <button className="link" onClick={logOut}>Sign out</button>
-                </p>
-                <p><a href="#/songs">Songs</a></p>
-                {hasRole(me, 'editor') && <p><a href="#/upload">Upload a session</a></p>}
-                {hasRole(me, 'admin') && <p><a href="#/admin/jobs">Analysis worker status</a></p>}
-                <h2>Pick a session:</h2>
-                <SessionList pickSession={pickSession} />
+    return (
+        <div className="shell">
+            <AppHeader me={me} page={page} onSignOut={logOut} />
+            <main className="shellMain">{content}</main>
+            <footer className="shellFooter">
                 <span>Made with ❤️ by <a href="https://github.com/bananu7/livetrak-web">@bananu7</a></span>
-                <span className="version">v{__APP_VERSION__}</span>
-            </div>
-        );
-    }
-
-    return (<Player key={route.id} me={me} audioSystem={audioSystem} sessionId={route.id} />);
+                <span>·</span>
+                <span>v{__APP_VERSION__}</span>
+            </footer>
+        </div>
+    );
 }
 
 export default App;

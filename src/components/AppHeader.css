@@ -1,0 +1,254 @@
+/* Pages with the header fill the window instead of sitting centred in it. */
+body:has(.shell) {
+    display: block;
+}
+
+#root:has(.shell) {
+    padding: 0;
+}
+
+.shell {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.shellMain {
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 28px max(3vw, 16px) 40px;
+    box-sizing: border-box;
+    flex: 1;
+}
+
+.shellFooter {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    padding: 0 16px 32px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.shellFooter a {
+    color: #76a4cd;
+}
+
+.appHeader {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #1b1b1b;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    color: rgba(255, 255, 255, 0.87);
+    text-align: left;
+}
+
+.appHeader .hd {
+    max-width: 1240px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+    padding: 10px max(3vw, 16px);
+}
+
+.appHeader a {
+    text-decoration: none;
+}
+
+.appHeader .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 19px;
+    color: rgba(255, 255, 255, 0.87);
+    letter-spacing: -0.01em;
+}
+
+.appHeader .brand svg {
+    width: 28px;
+    height: 28px;
+}
+
+.appHeader .tabs {
+    display: flex;
+    gap: 2px;
+}
+
+.appHeader .tabs a {
+    padding: 7px 12px;
+    border-radius: 6px;
+    color: rgba(255, 255, 255, 0.55);
+    font-weight: 500;
+}
+
+.appHeader .tabs a:hover {
+    color: rgba(255, 255, 255, 0.87);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.appHeader .tabs a[aria-current] {
+    color: rgba(255, 255, 255, 0.87);
+    background: rgba(255, 255, 255, 0.09);
+}
+
+.appHeader .spacer {
+    flex: 1;
+}
+
+.appHeader .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* links and buttons alike; overrides the global button style */
+.appHeader .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: #2b2b2b;
+    color: rgba(255, 255, 255, 0.87);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.appHeader .btn:hover {
+    border-color: #646464;
+    background: #333;
+}
+
+.appHeader .btn[aria-current] {
+    border-color: #76a4cd;
+}
+
+.appHeader .btn.primary {
+    background: #1A67AB;
+    border-color: transparent;
+    color: #fff;
+}
+
+.appHeader .btn.primary:hover {
+    background: #2378c4;
+}
+
+.appHeader .btn.primary[aria-current] {
+    border-color: #76a4cd;
+}
+
+.appHeader .btn.ghost {
+    background: none;
+    border-color: transparent;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.appHeader .btn.ghost:hover {
+    color: rgba(255, 255, 255, 0.87);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.appHeader .btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+.appHeader a:focus-visible,
+.appHeader .btn:focus-visible {
+    outline: 2px solid #76a4cd;
+    outline-offset: 2px;
+}
+
+.appHeader .user {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 12px;
+    margin-left: 4px;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.appHeader .avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #0E395E;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    display: grid;
+    place-items: center;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.appHeader .uname {
+    font-weight: 500;
+    font-size: 14px;
+}
+
+@media (max-width: 760px) {
+    .appHeader .uname,
+    .appHeader .btn .lbl {
+        display: none;
+    }
+
+    .appHeader .btn {
+        padding: 0 10px;
+    }
+}
+
+@media (max-width: 600px) {
+    .appHeader .hd {
+        gap: 6px 10px;
+        padding-block: 8px;
+    }
+
+    .appHeader .brand {
+        font-size: 17px;
+    }
+
+    /* the tabs drop to their own full-width row */
+    .appHeader .tabs {
+        order: 3;
+        width: calc(100% + 2 * max(3vw, 16px));
+        margin: 0 calc(-1 * max(3vw, 16px)) -8px;
+        padding: 0 max(3vw, 16px);
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        box-sizing: border-box;
+    }
+
+    .appHeader .tabs a {
+        flex: 1;
+        text-align: center;
+        border-radius: 0;
+        padding: 10px 0;
+        border-bottom: 2px solid transparent;
+    }
+
+    .appHeader .tabs a[aria-current] {
+        background: none;
+        border-bottom-color: #76a4cd;
+    }
+
+    .appHeader .user {
+        padding-left: 6px;
+        margin-left: 0;
+    }
+
+    .shellMain {
+        padding-top: 18px;
+    }
+}

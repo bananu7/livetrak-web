@@ -102,16 +102,6 @@
     background-color: #872d2d;
 }
 
-.version {
-  margin-left: 1em;
-  opacity: 0.5;
-  font-size: 0.8em;
-}
-
-.account {
-    margin-top: -10px;
-}
-
 button.link {
     padding: 0;
     border: none;
@@ -120,8 +110,4 @@ button.link {
     text-decoration: underline;
     cursor: pointer;
     font: inherit;
-}
-
-.folderList .songs {
-    opacity: 0.7;
 }

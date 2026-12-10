@@ -1,0 +1,270 @@
+.sessionList {
+    text-align: left;
+    --mute: rgba(255, 255, 255, 0.55);
+    --line: rgba(255, 255, 255, 0.12);
+}
+
+.sessionList .toolbar {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 14px;
+}
+
+.sessionList h1 {
+    font-size: 28px;
+    line-height: 1.1;
+    margin: 0;
+    letter-spacing: -0.01em;
+}
+
+.sessionList .count {
+    margin-left: 8px;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--mute);
+}
+
+.sessionList .search {
+    margin-left: auto;
+    position: relative;
+}
+
+.sessionList .search svg {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    width: 16px;
+    height: 16px;
+    opacity: 0.5;
+}
+
+.sessionList .search input {
+    width: min(280px, 70vw);
+    height: 36px;
+    box-sizing: border-box;
+    padding: 0 12px 0 32px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: #1b1b1b;
+    color: rgba(255, 255, 255, 0.87);
+    font: inherit;
+    font-size: 16px;
+}
+
+.sessionList .search input:focus-visible {
+    outline: 2px solid #76a4cd;
+    outline-offset: 2px;
+}
+
+.sessionCard {
+    background: #0E395E;
+    border-radius: 6px;
+    box-shadow: 0 0 10px 6px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+    color: rgba(255, 255, 255, 0.87);
+}
+
+.sessionCard .empty,
+.sessionCard .loadError {
+    margin: 0;
+    padding: 40px;
+    text-align: center;
+    color: var(--mute);
+}
+
+.sessionTable {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.sessionTable thead th {
+    text-align: left;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--mute);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.18);
+    white-space: nowrap;
+}
+
+.sessionTable th.n,
+.sessionTable td.n {
+    text-align: right;
+}
+
+.sessionTable tr.year th {
+    text-align: left;
+    padding: 14px 14px 6px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    background: rgba(0, 0, 0, 0.28);
+    border-bottom: 1px solid var(--line);
+}
+
+.sessionTable tr.year th span {
+    margin-left: 10px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--mute);
+}
+
+.sessionTable tbody tr:not(.year) {
+    cursor: pointer;
+    transition: background 0.12s;
+}
+
+.sessionTable tbody tr:not(.year):hover {
+    background: #1A67AB;
+}
+
+.sessionTable tbody tr:not(.year):focus-visible {
+    outline: 2px solid #76a4cd;
+    outline-offset: -2px;
+}
+
+.sessionTable td {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+}
+
+.sessionTable tbody:last-child tr:last-child td {
+    border-bottom: 0;
+}
+
+.sessionTable td.date {
+    width: 1%;
+    padding-right: 12px;
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.sessionTable td.date a {
+    color: inherit;
+    font-weight: inherit;
+}
+
+.sessionTable .undated {
+    color: var(--mute);
+    font-style: italic;
+    font-weight: 400;
+}
+
+.sessionTable .len {
+    padding-left: 4px;
+    padding-right: 28px;
+}
+
+.sessionTable td.n {
+    width: 1%;
+    white-space: nowrap;
+    color: var(--mute);
+}
+
+.sessionTable td.n.zero {
+    opacity: 0.45;
+}
+
+.sessionTable .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.sessionTable .chip {
+    font-size: 12px;
+    padding: 1px 8px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    white-space: nowrap;
+}
+
+/* the same height as a row of chips, so rows don't jump */
+.sessionTable .noSongs {
+    display: inline-block;
+    font-size: 12px;
+    padding: 1px 0;
+    color: var(--mute);
+    font-style: italic;
+}
+
+.sessionTable td.go {
+    width: 1%;
+    padding-left: 0;
+    color: var(--mute);
+}
+
+.sessionTable tbody tr:not(.year):hover td,
+.sessionTable tbody tr:not(.year):hover .undated {
+    color: #fff;
+}
+
+@media (max-width: 760px) {
+    .sessionList .search {
+        margin-left: 0;
+        width: 100%;
+    }
+
+    .sessionList .search input {
+        width: 100%;
+    }
+}
+
+/* phones: each session is a two-line card, date · length · tracks over songs */
+@media (max-width: 600px) {
+    .sessionList h1 {
+        font-size: 24px;
+    }
+
+    .sessionCard {
+        border-radius: 0;
+        margin-inline: calc(-1 * max(3vw, 16px));
+        box-shadow: none;
+    }
+
+    .sessionTable thead {
+        display: none;
+    }
+
+    .sessionTable tbody tr:not(.year) {
+        display: grid;
+        grid-template-columns: auto auto 1fr auto;
+        align-items: baseline;
+        column-gap: 10px;
+        row-gap: 6px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+    }
+
+    .sessionTable tbody tr:not(.year) td {
+        padding: 0;
+        border: 0;
+        width: auto;
+    }
+
+    .sessionTable td.songs {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+
+    .sessionTable td.tracks {
+        grid-column: 4;
+    }
+
+    .sessionTable td.tracks::after {
+        content: " tracks";
+    }
+
+    .sessionTable td.go {
+        display: none;
+    }
+
+    .sessionTable tr.year th {
+        padding: 12px 16px 6px;
+    }
+}

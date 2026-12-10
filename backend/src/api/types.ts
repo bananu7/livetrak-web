@@ -17,6 +17,9 @@ export type SessionSummary = {
     noteCount: number,
     // distinct titles of the songs identified in the session's regions, A-Z
     songTitles: string[],
+    // the longest track in seconds, from the analysis worker's peaks; null
+    // until the worker has processed the session
+    durationSeconds: number | null,
 };
 
 export type SessionTrack = {
@@ -102,7 +105,7 @@ export type SessionFile = {
 };
 
 // GET /api/sessions/:id
-export type SessionDetail = Omit<SessionSummary, 'trackCount' | 'regionCount' | 'noteCount' | 'songTitles'> & {
+export type SessionDetail = Omit<SessionSummary, 'trackCount' | 'regionCount' | 'noteCount' | 'songTitles' | 'durationSeconds'> & {
     // ordered by position; hidden tracks last, by file name
     tracks: SessionTrack[],
     markers: SessionMarker[],
