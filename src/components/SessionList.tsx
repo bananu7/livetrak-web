@@ -56,6 +56,8 @@ export function SessionList(props: SessionListProps) {
                                         <a href={sessionHash(s.id)} tabIndex={-1}>
                                             {date ?? <span className="undated">{s.folder}</span>}
                                         </a>
+                                        {s.goldenAt !== null &&
+                                            <span className="goldenMark" title="Checked by hand from end to end: every song labelled, with the right bounds">golden</span>}
                                     </td>
                                     <td className="n len">{formatLength(s.durationSeconds)}</td>
                                     <td className="songs">

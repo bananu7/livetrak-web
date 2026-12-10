@@ -5,13 +5,13 @@ import { Transport } from './Transport.tsx'
 import { Timeline } from './Timeline.tsx'
 
 import { AudioSystem } from '../audio'
-import { Me, createMix, createNote, createRegion, deleteMix, fileUrl, getRegionTempo, getSession, hasRole, listSongs, patchMix, patchRegion } from '../api'
+import { Me, createMix, createNote, createRegion, deleteMix, fileUrl, getRegionTempo, getSession, hasRole, listRejectedRegions, listSongs, patchMix, patchRegion, restoreRegion, setSessionGolden } from '../api'
 import { floatToTimestring } from '../util'
 import { formatProjectTime } from '../zoom/formatProjectTime'
 
 import './Player.css'
 
-import type { MixData, RegionTempo, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
+import type { MixData, RegionTempo, RejectedRegion, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
 import type { ProjectTimeSeconds } from '../zoom/zoom_l12.ts'
 import { TrackListEditor } from './TrackListEditor.tsx'
 import { TrackMeta, isStereoTrackFile } from '../tracks/trackList'
@@ -19,12 +19,18 @@ import { Peaks, peaksDuration, sessionDuration } from '../peaks/peaks'
 import { loadPeaks } from '../peaks/loadPeaks'
 import { SessionBrowser } from './SessionBrowser.tsx'
 import { SongBar } from './SongBar.tsx'
-import { formatBpm, isUnreviewed, newRegionBounds, regionAt, regionLabel, upsertRegion } from '../regions/regions'
+import { formatBpm, isUnreviewed, newRegionBounds, regionAt, regionLabel, upsertRegion, withoutRegion } from '../regions/regions'
 import { inView, songView } from './timelineMath'
 import { tempoCurve } from '../tempo/tempoCurve'
 import { DEFAULT_CHANNEL, SongMix, defaultMix, fitMix, nextSongMix, regionMixes, sameMix } from '../mix/mix'
 import { formatLength, recordedDate } from '../sessions/sessionList'
 import { Bounds, Edge, NoteTarget, dragEdge, edgeLimits, editView, followPlayhead, noteInput } from '../player/playerState'
+
+// Golden sessions are what the analysis is measured against, so the mark is a claim worth spelling out.
+const GOLDEN_PROMPT = 'Mark this session as golden?\n\n'
+    + 'It says the session has been checked by hand from end to end: every song is labelled, '
+    + 'the starts and ends are right, and nothing that isn\'t a song is left as one. '
+    + 'The analysis is tuned and scored against golden sessions.';
 
 // Used until any track's length is known.
 const FALLBACK_PROJECT_LENGTH = 2 * 60 * 60;
@@ -89,6 +95,38 @@ export function Player(props: PlayerProps) {
     songMixRef.current = songMix;
 
     const canEdit = hasRole(props.me, 'editor');
+    const isAdmin = hasRole(props.me, 'admin');
+
+    // regions marked "not a song": hidden, listed in the Songs tab for editors to bring back
+    const [rejected, setRejected] = useState<RejectedRegion[]>([]);
+    useEffect(() => {
+        setRejected([]);
+        if (!canEdit)
+            return;
+        let stale = false;
+        listRejectedRegions(props.sessionId).then(
+            list => { if (!stale) setRejected(list); },
+            e => console.error('Failed to load rejected regions', e));
+        return () => { stale = true; };
+    }, [canEdit, props.sessionId]);
+
+    const [goldenBusy, setGoldenBusy] = useState(false);
+    const toggleGolden = async () => {
+        if (!session)
+            return;
+        const golden = session.goldenAt === null;
+        if (golden && !window.confirm(GOLDEN_PROMPT))
+            return;
+        setGoldenBusy(true);
+        try {
+            const { goldenAt } = await setSessionGolden(session.id, golden);
+            setSession(s => s && { ...s, goldenAt });
+        } catch (e) {
+            window.alert(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
+        } finally {
+            setGoldenBusy(false);
+        }
+    };
 
     useEffect(() => {
         if (!canEdit)
@@ -273,6 +311,24 @@ export function Player(props: PlayerProps) {
     const setRegions = useCallback((update: (regions: SessionRegion[]) => SessionRegion[]) => {
         setSession(s => s && { ...s, regions: update(s.regions) });
     }, []);
+
+    // "Not a song": gone from the session (its mix and notes detached), listed
+    // under the Songs tab until someone brings it back.
+    const onRegionRejected = (r: SessionRegion) => {
+        setSession(s => s && withoutRegion(s, r.id));
+        setRejected(list => [...list.filter(x => x.id !== r.id), {
+            id: r.id, startSeconds: r.startSeconds, endSeconds: r.endSeconds, source: r.source,
+            rejectedAt: new Date().toISOString(), rejectedBy: props.me.id, rejectedByName: props.me.name,
+        }].sort((a, b) => a.startSeconds - b.startSeconds || a.id - b.id));
+        if (r.id === selectedRegionId)
+            selectRegionId(null);
+    };
+
+    const onRestoreRegion = async (id: number) => {
+        const restored = await restoreRegion(id);
+        setRejected(list => list.filter(x => x.id !== id));
+        setRegions(rs => upsertRegion(rs, restored));
+    };
 
     const onTrackDuration = useCallback((track: string, seconds: number) => {
         if (!Number.isFinite(seconds) || seconds <= 0)
@@ -464,7 +520,17 @@ export function Player(props: PlayerProps) {
                 <span className="sessionMeta">
                     {projectLength !== FALLBACK_PROJECT_LENGTH && `${formatLength(projectLength)} · `}{tracks.length} tracks
                 </span>
+                {session.goldenAt !== null && !isAdmin &&
+                    <span className="goldenMark" title="Checked by hand from end to end: every song labelled, with the right bounds">Golden</span>}
                 <span className="spacer" />
+                {isAdmin &&
+                    <button className={session.goldenAt !== null ? 'btn golden' : 'btn'} aria-pressed={session.goldenAt !== null}
+                        disabled={goldenBusy} onClick={toggleGolden}
+                        title={session.goldenAt !== null
+                            ? 'This session is ground truth for the analysis. Click to take the mark back.'
+                            : 'Mark this session as checked by hand: every song labelled, bounds right, no false regions'}>
+                        {session.goldenAt !== null ? 'Golden ✓' : 'Mark golden'}
+                    </button>}
                 {canEdit && <button className="btn" onClick={() => setEditingTracks(true)}>Edit tracks</button>}
             </div>
 
@@ -505,6 +571,8 @@ export function Player(props: PlayerProps) {
                         onRevertMix={() => setSongMix(s => s && { ...s, current: s.saved })}
                         onRemoveMix={removeSongMix}
                         onAddNote={addNote}
+                        rejected={rejected}
+                        onRestoreRegion={onRestoreRegion}
                     />
                 </aside>
             </div>
@@ -558,6 +626,7 @@ export function Player(props: PlayerProps) {
                     onSelect={selectRegionId}
                     onRegionSaved={r => setRegions(rs => upsertRegion(rs, r))}
                     onRegionDeleted={id => { setRegions(rs => rs.filter(r => r.id !== id)); if (id === selectedRegionId) selectRegionId(null); }}
+                    onRegionRejected={onRegionRejected}
                     onSongCreated={song => setSongs(ss => [...ss, song].sort((a, b) => a.title.localeCompare(b.title)))}
                 />}
         </div>

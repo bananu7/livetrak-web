@@ -263,3 +263,19 @@
 .loadError code {
     font-family: monospace;
 }
+
+/* A session checked by hand from end to end (ground truth for the analysis) */
+.sessionBar .goldenMark {
+    align-self: center;
+    padding: 2px 9px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #e6c260;
+    border: 1px solid rgba(230, 194, 96, 0.5);
+    border-radius: 10px;
+}
+
+.playerPage .btn.golden {
+    color: #e6c260;
+    border-color: rgba(230, 194, 96, 0.5);
+}

@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from livetrak_worker.segment import (
-    Params, Span, combine_levels, drop_overlapping, is_drum_track, merge_gaps, playing_stretches, runs, segment,
+    Params, Span, combine_levels, drop_overlapping, drop_rejected, is_drum_track, merge_gaps, playing_stretches,
+    runs, segment,
 )
 
 FS = 0.5  # seconds per frame
@@ -128,6 +129,18 @@ def test_drop_overlapping() -> None:
     spans = [Span(0, 100, 0.5), Span(100, 200, 0.5), Span(300, 400, 0.5)]
     assert drop_overlapping(spans, [(150, 160)]) == [spans[0], spans[2]]
     assert drop_overlapping(spans, [(200, 300)]) == spans  # touching isn't overlapping
+
+
+def test_drop_rejected() -> None:
+    spans = [Span(0, 100, 0.5), Span(200, 300, 0.5), Span(400, 500, 0.5)]
+    # the same span again, give or take the tolerance
+    assert drop_rejected(spans, [(202, 297)]) == [spans[0], spans[2]]
+    # one edge moved further than the tolerance: a different span
+    assert drop_rejected(spans, [(200, 290)]) == spans
+    # overlapping or containing isn't enough
+    assert drop_rejected(spans, [(150, 450)]) == spans
+    assert drop_rejected(spans, [(200, 300)], tolerance=0) == [spans[0], spans[2]]
+    assert drop_rejected(spans, []) == spans
 
 
 def test_params_are_tunable() -> None:

@@ -360,3 +360,23 @@ def drop_overlapping(spans: Sequence[Span], existing: Sequence[tuple[float, floa
     proposal on top of one would only be noise for the person reviewing.
     """
     return [s for s in spans if all(s.end <= a or s.start >= b for a, b in existing)]
+
+
+# A new proposal whose start and end are both this close to a rejected
+# region's is the same span found again (bounds wobble by a frame or two, or
+# by a marker snap, between runs).
+REJECTED_TOLERANCE_SECONDS = 5.0
+
+
+def drop_rejected(spans: Sequence[Span], rejected: Sequence[tuple[float, float]],
+                  tolerance: float = REJECTED_TOLERANCE_SECONDS) -> list[Span]:
+    """Spans that aren't a rejected region proposed again.
+
+    A person judged those (start, end) spans "not a song"; proposing the same
+    span on every re-run would make them say so again. Only a span with the
+    same bounds (within `tolerance`) is dropped: a different span that merely
+    overlaps a rejected one is a new proposal, e.g. the song that starts
+    halfway through what used to be glued to a rejected jam.
+    """
+    return [s for s in spans
+            if not any(abs(s.start - a) <= tolerance and abs(s.end - b) <= tolerance for a, b in rejected)]

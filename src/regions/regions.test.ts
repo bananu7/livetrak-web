@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionRegion } from '../../backend/src/api/types';
-import { canSplit, findSong, formatBpm, isUnreviewed, newRegionBounds, nextRegion, regionAt, regionLabel, upsertRegion } from './regions';
+import {
+    canSplit, deletePrompt, findSong, formatBpm, isUnreviewed, newRegionBounds, nextRegion, regionAt, regionLabel, rejectPrompt,
+    upsertRegion, withoutRegion,
+} from './regions';
 
 function region(id: number, startSeconds: number, endSeconds: number, extra: Partial<SessionRegion> = {}): SessionRegion {
     return {
@@ -8,6 +11,41 @@ function region(id: number, startSeconds: number, endSeconds: number, extra: Par
         confidence: null, confirmedBy: null, confirmedAt: null, bpm: null, ...extra,
     };
 }
+
+describe('removing a region', () => {
+    it('drops the region and detaches its mixes and notes', () => {
+        const session = {
+            id: 7,
+            regions: [region(1, 0, 10), region(2, 20, 30)],
+            mixes: [{ id: 1, regionId: 2 }, { id: 2, regionId: 1 }, { id: 3, regionId: null }],
+            notes: [{ id: 1, regionId: 2, atSeconds: 25 }, { id: 2, regionId: null, atSeconds: 5 }],
+        };
+        const after = withoutRegion(session, 2);
+        expect(after.id).toBe(7);
+        expect(after.regions.map(r => r.id)).toEqual([1]);
+        expect(after.mixes).toEqual([{ id: 1, regionId: null }, { id: 2, regionId: 1 }, { id: 3, regionId: null }]);
+        expect(after.notes).toEqual([{ id: 1, regionId: null, atSeconds: 25 }, { id: 2, regionId: null, atSeconds: 5 }]);
+        // the input is untouched
+        expect(session.mixes[0].regionId).toBe(2);
+    });
+
+    it('keeps the lists it has nothing to change in', () => {
+        const session = { regions: [region(1, 0, 10)], mixes: [{ regionId: null }], notes: [{ regionId: 5 }] };
+        const after = withoutRegion(session, 1);
+        expect(after.regions).toEqual([]);
+        expect(after.mixes).toBe(session.mixes);
+        expect(after.notes).toBe(session.notes);
+    });
+
+    it('words rejecting and deleting differently', () => {
+        const labelled = region(1, 0, 10, { songTitle: 'Alpha' });
+        expect(rejectPrompt(labelled, '00:00:00')).toMatch(/^Mark "Alpha" at 00:00:00 as not a song\?/);
+        expect(rejectPrompt(region(2, 0, 10), '00:01:00')).toMatch(/^Mark the region at 00:01:00 as not a song\?/);
+        expect(rejectPrompt(labelled, '0')).toContain("isn't suggested again");
+        expect(deletePrompt(labelled, '00:00:00')).toMatch(/^Delete the song "Alpha" \(00:00:00\)\?/);
+        expect(deletePrompt(labelled, '0')).toContain('may suggest it again');
+    });
+});
 
 describe('regions', () => {
     it('labels and formats', () => {

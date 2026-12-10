@@ -36,6 +36,8 @@ export const songRoutes: RouteModule = (app, { db }) => {
                 ])
                 .select(regionBpm('r').as('bpm'))
                 .where('r.songId', '=', id)
+                // a rejected region can't hold a song label (check constraint); said here too
+                .where('r.rejectedAt', 'is', null)
                 .orderBy(sql`s.recorded_at desc nulls last`)
                 .orderBy('s.folder', 'desc')
                 .orderBy('r.startSeconds')

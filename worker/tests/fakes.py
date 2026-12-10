@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from livetrak_worker.db import Region, Session, Track
-from livetrak_worker.segment import Span, drop_overlapping
+from livetrak_worker.segment import Span, drop_overlapping, drop_rejected
 
 
 @dataclass
@@ -21,6 +21,8 @@ class FakeRegion:
     song_id: int | None = None
     # a mix or a note is attached to it
     attached: bool = False
+    # a person judged it "not a song": hidden in the player, kept in the table
+    rejected: bool = False
 
 
 @dataclass
@@ -55,13 +57,16 @@ class FakeStore:
 
     def replace_auto_regions(self, session_id: int, spans: Sequence[Span]) -> list[Region]:
         removed = {r.id for r in self.regions.get(session_id, [])
-                   if r.source == "auto" and not r.confirmed and r.song_id is None and not r.attached}
+                   if r.source == "auto" and not r.confirmed and r.song_id is None and not r.attached
+                   and not r.rejected}
         kept = [r for r in self.regions.get(session_id, []) if r.id not in removed]
         # ON DELETE CASCADE from regions to analysis
         self.analysis = {k: v for k, v in self.analysis.items() if k[3] not in removed}
         self.regions[session_id] = kept
         out = []
-        for s in drop_overlapping(spans, [(r.start, r.end) for r in kept]):
+        visible = [(r.start, r.end) for r in kept if not r.rejected]
+        rejected = [(r.start, r.end) for r in kept if r.rejected]
+        for s in drop_rejected(drop_overlapping(spans, visible), rejected):
             r = self.add_region(session_id, s.start, s.end, "auto", confidence=s.confidence)
             out.append(Region(r.id, r.start, r.end))
         return out

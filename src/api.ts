@@ -3,7 +3,7 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    JobsOverview, MixInput, NoteInput, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
+    JobsOverview, MixInput, NoteInput, RegionInput, RegionPatch, RegionTempo, RejectedRegion, SessionDetail, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
     Song, SongAttachment, SongAttachmentPatch, SongDetail, SongInput, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
@@ -161,8 +161,31 @@ export function patchRegion(id: number, body: RegionPatch): Promise<SessionRegio
     return request(`/api/regions/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
 }
 
+// For a region made by mistake: it's gone, and the analysis may suggest that
+// span again. For "this isn't a song", use rejectRegion.
 export function deleteRegion(id: number): Promise<void> {
     return request(`/api/regions/${id}`, { method: 'DELETE' });
+}
+
+// "Not a song" (a jam, talking, tuning): hidden from the player but kept, so
+// the analysis learns from it and doesn't suggest the same span again. Its
+// song label goes, and its mix and notes are detached from it.
+export function rejectRegion(id: number): Promise<void> {
+    return request(`/api/regions/${id}/reject`, { method: 'POST', body: '{}' });
+}
+
+// a rejected region back as an ordinary, unlabelled one
+export function restoreRegion(id: number): Promise<SessionRegion> {
+    return request(`/api/regions/${id}/restore`, { method: 'POST', body: '{}' });
+}
+
+export function listRejectedRegions(sessionId: number): Promise<RejectedRegion[]> {
+    return request(`/api/sessions/${sessionId}/rejected-regions`);
+}
+
+// Admins: mark a session as checked by hand from end to end (or take the mark back).
+export function setSessionGolden(sessionId: number, golden: boolean): Promise<SessionGolden> {
+    return request(`/api/sessions/${sessionId}/golden`, { method: golden ? 'PUT' : 'DELETE', body: '{}' });
 }
 
 // the beats the analysis worker tracked in a region; empty if it hasn't

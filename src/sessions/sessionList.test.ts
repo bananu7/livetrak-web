@@ -4,7 +4,7 @@ import { formatLength, groupByYear, matchesFilter, recordedDate, UNDATED } from 
 
 function session(id: number, recordedAt: string | null, songTitles: string[] = []): SessionSummary {
     return {
-        id, folder: `folder${id}`, recordedAt, title: null,
+        id, folder: `folder${id}`, recordedAt, title: null, goldenAt: null,
         trackCount: 0, regionCount: 0, noteCount: 0, songTitles, durationSeconds: null,
     };
 }

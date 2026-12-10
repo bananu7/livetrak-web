@@ -35,11 +35,12 @@ const notFound = (): ApiError => ({ error: 'not found' });
 export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
     app.get('/api/sessions', requireRole('listener'), async c => {
         const rows = await db.selectFrom('sessions as s')
-            .select(['s.id', 's.folder', 's.recordedAt', 's.title'])
+            .select(['s.id', 's.folder', 's.recordedAt', 's.title', 's.goldenAt'])
             .select(eb => [
                 eb.selectFrom('tracks').whereRef('tracks.sessionId', '=', 's.id')
                     .select(eb.fn.countAll<string>().as('n')).as('trackCount'),
                 eb.selectFrom('regions').whereRef('regions.sessionId', '=', 's.id')
+                    .where('regions.rejectedAt', 'is', null)
                     .select(eb.fn.countAll<string>().as('n')).as('regionCount'),
                 eb.selectFrom('notes').whereRef('notes.sessionId', '=', 's.id')
                     .select(eb.fn.countAll<string>().as('n')).as('noteCount'),
@@ -74,6 +75,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
             folder: r.folder,
             recordedAt: iso(r.recordedAt),
             title: r.title,
+            goldenAt: iso(r.goldenAt),
             trackCount: Number(r.trackCount ?? 0),
             regionCount: Number(r.regionCount ?? 0),
             noteCount: Number(r.noteCount ?? 0),
@@ -88,7 +90,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
         if (id === null)
             return c.json(badId(), 400);
         const session = await db.selectFrom('sessions')
-            .select(['id', 'folder', 'recordedAt', 'title'])
+            .select(['id', 'folder', 'recordedAt', 'title', 'goldenAt'])
             .where('id', '=', id)
             .executeTakeFirst();
         if (!session)
@@ -143,6 +145,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
             folder: session.folder,
             recordedAt: iso(session.recordedAt),
             title: session.title,
+            goldenAt: iso(session.goldenAt),
             tracks: tracks.map((t): SessionTrack => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null, drums: isDrumTrack(t.name) })),
             markers: markers satisfies SessionMarker[],
             regions: regions.map(toSessionRegion),
@@ -191,6 +194,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
                 'beatMap.data as beatMap', 'oldTempo.data as oldTempo'])
             .select(regionBpm('regions').as('bpm'))
             .where('regions.id', '=', id)
+            .where('regions.rejectedAt', 'is', null)
             .executeTakeFirst();
         if (!row)
             return c.json(notFound(), 404);
