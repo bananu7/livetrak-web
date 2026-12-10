@@ -59,16 +59,19 @@ export type SessionRegion = {
     confidence: number | null,
     confirmedBy: string | null,
     confirmedAt: string | null,
-    // beats per minute the analysis worker measured; null if it hasn't (yet)
+    // beats per minute: 60 / the median interval between the beats the analysis
+    // worker tracked inside the region's bounds; null if it found too few there
+    // (or hasn't analysed the session)
     bpm: number | null,
 };
 
-// GET /api/regions/:id/tempo: what the analysis worker's beat tracker found
-// in the region. Empty when it hasn't run (regions added by hand have none).
+// GET /api/regions/:id/tempo: the beats inside the region, from the session's
+// beat map (the worker tracks every beat of a session once, so this follows
+// the region's bounds as they are edited). Empty when the worker hasn't
+// analysed the session, or nobody plays in the region.
 export type RegionTempo = {
     bpm: number | null,
-    // beat times in seconds from the session start, ascending; the worker
-    // only tracks the first minutes of a long region
+    // beat times in seconds from the session start, ascending
     beats: number[],
 };
 

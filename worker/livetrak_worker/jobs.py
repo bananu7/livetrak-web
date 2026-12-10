@@ -1,8 +1,4 @@
-"""Job handlers: `analyze-session` and `region-tempo`.
-
-region-tempo {"regionId": N} is enqueued by the backend when a person draws a
-region or moves its bounds (e.g. a split), and by `npm run analyze -- --tempo`
-for regions that have none. It redoes step 3 below for that one region.
+"""Job handler: `analyze-session`.
 
 analyze-session {"sessionId": N} is enqueued by the backend after an upload
 (priority 10) and by the backfill (priority 0). It is idempotent: every
@@ -11,18 +7,19 @@ is always safe.
 
 Steps, each committed on its own so a retry after a crash doesn't lose
 finished work for nothing (it is recomputed anyway, but the player can show
-peaks before tempo is done):
+peaks before the beats are done):
  1. per track, one decode: both peak resolutions -> analysis rows, and a
-    loudness envelope kept in memory for step 2;
+    loudness envelope kept in memory for steps 2 and 3;
  2. song segmentation -> auto regions (unreviewed ones replaced);
- 3. tempo + beats for each new auto region;
+ 3. the session beat map: every beat in every stretch of playing, one
+    session-level `beats` row. Nothing is stored per region: a region's tempo
+    is the beats between its bounds, which the backend reads off the map, so
+    editing a region needs no job;
  4. an `analysis-run` row marking the session done.
 
 Extension points (TODO, out of scope for now):
- - embeddings per region window (CLAP / OpenL3) into `embeddings`, then song
-   identification against confirmed regions (regions.song_id) - add a step
-   after 3, or a separate `embed-region` job type enqueued from here so the
-   heavy model runs in its own pod;
+ - window embeddings across the session (CLAP / OpenL3) into `embeddings`,
+   then song identification against confirmed regions (regions.song_id);
  - the tagging review queue (low-confidence regions first) lives in the
    backend/player and only needs regions.confidence, written here.
 """
@@ -36,6 +33,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from . import segment as seg
 from . import tempo as tempo_mod
 from .audio import Interrupted
@@ -47,9 +46,10 @@ log = logging.getLogger(__name__)
 
 # Bump when an algorithm changes in a way that should invalidate stored results.
 PEAKS_VERSION = 1
-TEMPO_VERSION = 1
+BEATS_VERSION = 1
 # 2: over-long spans re-split on the drums
-RUN_VERSION = 2
+# 3: the session beat map replaces a tempo row per region
+RUN_VERSION = 3
 
 
 @dataclass
@@ -58,7 +58,8 @@ class Context:
     session_root: Path
     should_stop: Callable[[], bool] = lambda: False
     segment_params: seg.Params = field(default_factory=seg.Params)
-    tempo_max_seconds: float = tempo_mod.MAX_SECONDS
+    beat_chunk_seconds: float = tempo_mod.CHUNK_SECONDS
+    beat_overlap_seconds: float = tempo_mod.OVERLAP_SECONDS
 
     def checkpoint(self) -> None:
         """Between units of work: stop if asked, and keep the job lock fresh."""
@@ -115,17 +116,28 @@ def analyze_session(ctx: Context, session_id: int) -> dict[str, Any]:
     regions = store.replace_auto_regions(session_id, spans)
     log.info("session %d: %d song spans found, %d new auto regions", session_id, len(spans), len(regions))
 
-    # 3. tempo per new region, on the drums if we know which tracks they are
-    paths = tempo_paths(folder, analysed)
-    for region in regions:
-        ctx.checkpoint()
-        save_tempo(store, session_id, region.id, measure_tempo(ctx, paths, region.start, region.end))
+    # 3. the beat map, on the drums if we know which tracks they are
+    ctx.checkpoint()
+    beat_tracks, stretches = beat_sources(analysed, drums, levels, drum_levels, params)
+    beats = tempo_mod.beat_map(
+        [folder / t.file for t in beat_tracks], stretches,
+        chunk_seconds=ctx.beat_chunk_seconds, overlap_seconds=ctx.beat_overlap_seconds,
+        should_stop=ctx.should_stop, checkpoint=ctx.checkpoint,
+    )
+    store.upsert_analysis(
+        session_id=session_id, track_id=None, region_id=None, kind="beats", version=BEATS_VERSION,
+        data={"beats": beats, "stretches": [list(s) for s in stretches], "algorithm": tempo_mod.ALGORITHM,
+              "tracks": [t.file for t in beat_tracks]},
+    )
+    log.info("session %d: %d beats in %d stretches (%.0f s) on %d track(s)", session_id, len(beats),
+             len(stretches), sum(e - s for s, e in stretches), len(beat_tracks))
 
     # 4. done marker
     summary: dict[str, Any] = {
         "version": RUN_VERSION,
         "regions": len(regions),
         "tracks": len(analysed),
+        "beats": len(beats),
         "seconds": round(time.monotonic() - started, 1),
     }
     if missing:
@@ -135,61 +147,16 @@ def analyze_session(ctx: Context, session_id: int) -> dict[str, Any]:
     return summary
 
 
-def tempo_paths(folder: Path, tracks: list[Track]) -> list[Path]:
-    """The files to track the beat on: the drums if we know which tracks they are, else everything."""
-    drums = [t for t in tracks if seg.is_drum_track(t.name)]
-    return [folder / t.file for t in (drums or tracks)]
-
-
-def measure_tempo(ctx: Context, paths: list[Path], start: float, end: float) -> tempo_mod.Tempo:
-    return tempo_mod.region_tempo(paths, start, end, max_seconds=ctx.tempo_max_seconds, should_stop=ctx.should_stop)
-
-
-def save_tempo(store: Store, session_id: int, region_id: int, t: tempo_mod.Tempo) -> None:
-    store.upsert_analysis(
-        session_id=session_id, track_id=None, region_id=region_id, kind="tempo", version=TEMPO_VERSION,
-        data={"bpm": t.bpm, "beats": t.beats, "algorithm": tempo_mod.ALGORITHM},
-    )
-
-
-# How often region_tempo starts over when the region moves while it measures.
-REGION_TEMPO_ATTEMPTS = 3
-
-
-def region_tempo(ctx: Context, region_id: int) -> dict[str, Any]:
-    store = ctx.store
-    for _ in range(REGION_TEMPO_ATTEMPTS):
-        region = store.get_region(region_id)
-        if region is None:
-            # deleted (e.g. merged away) since it was queued: nothing to do
-            return {"regionId": region_id, "skipped": "region deleted"}
-        session = store.get_session(region.session_id)
-        if session is None:
-            raise ValueError(f"session {region.session_id} not found")
-        folder = ctx.session_root / session.folder
-        tracks = [t for t in store.get_tracks(session.id) if (folder / t.file).is_file()]
-        if not tracks:
-            raise ValueError(f"session {session.id}: no track files in {folder}")
-        ctx.checkpoint()
-        t = measure_tempo(ctx, tempo_paths(folder, tracks), region.start, region.end)
-        # The backend doesn't queue another job for an edit made while this one
-        # runs (same dedupe key), so measure again if the bounds moved meanwhile.
-        now = store.get_region(region_id)
-        if now is None:
-            return {"regionId": region_id, "skipped": "region deleted"}
-        if (now.start, now.end) != (region.start, region.end):
-            log.info("region %d moved while measuring its tempo, measuring again", region_id)
-            continue
-        save_tempo(store, session.id, region_id, t)
-        return {"regionId": region_id, "bpm": t.bpm}
-    raise RuntimeError(f"region {region_id} kept moving while its tempo was measured")
-
-
-def handle_region_tempo(ctx: Context, job: Job) -> dict[str, Any]:
-    region_id = job.payload.get("regionId")
-    if not isinstance(region_id, int):
-        raise ValueError(f"bad payload {job.payload!r}: want {{\"regionId\": int}}")
-    return region_tempo(ctx, region_id)
+def beat_sources(tracks: list[Track], drums: list[Track], levels: np.ndarray, drum_levels: np.ndarray | None,
+                 params: seg.Params) -> tuple[list[Track], list[tuple[float, float]]]:
+    """What to track the beat on, and where: the drum tracks over the stretches
+    where the drums play; or, with no drum tracks (or silent ones), every
+    track over the stretches where anything plays."""
+    if drums and drum_levels is not None:
+        stretches = seg.playing_stretches(drum_levels, params)
+        if stretches:
+            return drums, stretches
+    return tracks, seg.playing_stretches(levels, params)
 
 
 def handle_analyze_session(ctx: Context, job: Job) -> dict[str, Any]:
@@ -204,5 +171,4 @@ Handler = Callable[[Context, Job], dict[str, Any]]
 # job type -> handler. The worker claims only these types.
 HANDLERS: dict[str, Handler] = {
     "analyze-session": handle_analyze_session,
-    "region-tempo": handle_region_tempo,
 }

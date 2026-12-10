@@ -52,15 +52,6 @@ class Region:
     end: float
 
 
-@dataclass(frozen=True)
-class SessionRegion:
-    """A region with the session it belongs to, for jobs that start from a region id."""
-    id: int
-    session_id: int
-    start: float
-    end: float
-
-
 class Store(Protocol):
     """What the analysis pipeline needs from the database."""
 
@@ -69,8 +60,6 @@ class Store(Protocol):
     def get_tracks(self, session_id: int) -> list[Track]: ...
 
     def get_markers(self, session_id: int) -> list[float]: ...
-
-    def get_region(self, region_id: int) -> SessionRegion | None: ...
 
     def upsert_analysis(self, *, session_id: int, track_id: int | None, region_id: int | None,
                         kind: str, version: int, data: dict[str, Any] | None,
@@ -221,13 +210,6 @@ class PgStore:
             (session_id,),
         ).fetchall()
         return [float(r[0]) for r in rows]
-
-    def get_region(self, region_id: int) -> SessionRegion | None:
-        row = self.conn.execute(
-            "select id, session_id, start_seconds, end_seconds from regions where id = %s",
-            (region_id,),
-        ).fetchone()
-        return SessionRegion(row[0], row[1], float(row[2]), float(row[3])) if row else None
 
     def upsert_analysis(self, *, session_id: int, track_id: int | None, region_id: int | None,
                         kind: str, version: int, data: dict[str, Any] | None,
