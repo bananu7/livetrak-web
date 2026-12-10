@@ -49,7 +49,7 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
 | GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beats (seconds from the session start) inside the region's current bounds, read off the session's beat map, for the player's tempo line; `{ bpm: null, beats: [] }` if the worker hasn't analysed the session or nobody plays there |
 | GET | `/api/songs/:id/cover` | listener | The song's cached cover image (JPEG, PNG or WebP); 404 without one. The URL in `coverUrl` carries a version, so it is cached for a year |
-| GET | `/api/songs/:id` | listener | `SongDetail`: the song with its metadata (artist, release, year, MusicBrainz ids, `coverUrl`, links), its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`, `takeType`; newest session first), `typicalSeconds` (see [Take types](#take-types)) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
+| GET | `/api/songs/:id` | listener | `SongDetail`: the song with its metadata (artist, release, year, MusicBrainz ids, `coverUrl`, links), its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`, `takeType`, and `tempoPercent` and `tightness` from [Song stats](#song-stats); newest session first), `typicalSeconds` (see [Take types](#take-types)), `stats` (first and last played, takes by type, sessions, the tempo reference) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
 | GET | `/api/songs/:id/attachments` | listener | `SongAttachment[]`, oldest first: the song's sheet music, tabs and charts |
 | GET, HEAD | `/api/song-attachments/:id/file` | listener | The file, as a download (`Content-Disposition: attachment`) |
 | GET, HEAD | `/api/song-attachments/:id/inline` | listener | PDFs and images only (404 for the rest): the same bytes with `Content-Disposition: inline`, for the song page's preview |
@@ -65,9 +65,9 @@ anything shared, notes belong to their author.
 |---|---|---|---|
 | PATCH | `/api/sessions/:id` | `{ title }` (null clears) | `{ id, title }` |
 | PUT | `/api/sessions/:id/tracks` | `{ tracks: [{ id, name, hidden? }] }` | Every track of the session exactly once, in mixer order; visible ones get positions 0…n-1. Returns `SessionTrack[]`. Queues the session's analysis when this changes which tracks are drums (and some are) |
-| GET | `/api/songs` | – (listener) | `Song[]` by title, with `regionCount` (every region labelled with the song) and that count by [take type](#take-types): `fullTakes`, `partialTakes`, `falseStarts` |
+| GET | `/api/songs` | – (listener) | `Song[]` by title, with `regionCount` (every region labelled with the song) and that count by [take type](#take-types): `fullTakes`, `partialTakes`, `falseStarts`; `sessionCount`, `lastPlayedAt` and `createdAt` for the [overview](#song-stats) |
 | POST | `/api/songs` | `{ title, notes?, …metadata }` | 201 `Song`; 409 if the title exists |
-| PATCH, DELETE | `/api/songs/:id` | `{ title?, notes?, artist?, release?, year?, mbRecordingId?, mbReleaseId?, spotifyUrl?, youtubeUrl? }` | Metadata fields: null clears. Links must be a Spotify track/album or a YouTube video link and are stored in one form. Deleting keeps the regions, unlabelled, and removes the cached cover |
+| PATCH, DELETE | `/api/songs/:id` | `{ title?, notes?, artist?, release?, year?, mbRecordingId?, mbReleaseId?, spotifyUrl?, youtubeUrl?, originalBpm? }` | Metadata fields: null clears. `originalBpm` is a number, 20..400 (kept to 2 decimals). Links must be a Spotify track/album or a YouTube video link and are stored in one form. Deleting keeps the regions, unlabelled, and removes the cached cover |
 | GET | `/api/metadata/search?title=…&artist=…` | – | `{ candidates: MetadataCandidate[] }` from MusicBrainz, best first (at most 12). 503 if `METADATA_CONTACT` isn't set or MusicBrainz is busy, 502 if it answers badly, 504 if it is too slow |
 | POST | `/api/songs/:id/cover` | – | Finds, downloads and caches the song's cover -> `Song` + `coverSource`. 404 `no cover found`, 409 if the song has neither an artist nor a MusicBrainz release, 503/502/504 as above |
 | DELETE | `/api/songs/:id/cover` | | 204 |
@@ -155,6 +155,84 @@ Where it shows: `takeType` on `SessionRegion` and on a song page's takes
 (`SongDetail.takes` holds every take; the player lists the full ones and
 offers the rest), `typicalSeconds` on `SongDetail`, and the counts on `Song`.
 `regionCount` and a session's song titles still mean any labelled region.
+
+### Song stats
+
+A song page shows how often and how well the song is played. All of it is
+worked out when the page is read, from the regions, their take types and the
+session beat maps. The only thing stored is the original recording's tempo.
+
+What counts:
+
+- A **take** is a region labelled with the song. A rejected region holds no
+  song, so it is never counted.
+- A session **touched** the song if it has any take of it, full or not. First
+  played, last played, the session count and the timeline (a dot per session)
+  go by that. Sessions without a date count, but have no place on the timeline.
+- Takes are counted by [take type](#take-types). The player's charts show full
+  takes, and partial takes and false starts when asked, like the takes table.
+
+**Tempo against the original.** `songs.original_bpm` (migration 0008, 20..400)
+is typed in by an editor under "Edit details" on the song page, where a Tap
+button works it out from taps on the beat. Nothing looks it up. Each take's
+`tempoPercent` is its BPM as a percentage of the reference: 104 means 4%
+faster. The reference (`stats.tempoReference`) is:
+
+- the original BPM, if the song has one (`source: "original"`);
+- else the median BPM of the song's confirmed full takes
+  (`source: "confirmed-median"`, with how many). Unconfirmed takes are left
+  out: they are the worker's guesses;
+- else nothing, and `tempoPercent` is null.
+
+The beat tracker sometimes locks onto double or half the tempo. A take at 1.5
+times the reference or more is compared at half its BPM, one at two thirds or
+less at double; `tempoFolded` says which (`halved`, `doubled`), and `bpm`
+itself stays as measured.
+
+**Tightness** (`tightness` on a take) comes from the beats of the session beat
+map that fall inside the take, so only sessions with a beat map have it; a take
+in an older session has only its old per-region BPM. Single beat intervals are
+too coarse to compare: beat times come in 23 ms steps, which at 120 BPM is
+4.6% of a beat. So the tempo is measured over stretches of 8 beats, and:
+
+- `beatVariation`: how much the tempo typically changes from one 8-beat
+  stretch to the next, in percent of the take's tempo (the median of those
+  changes). Lower is steadier; a metronome is 0. It is the change between
+  neighbours, not the spread around the average, so a take that steadily
+  speeds up is not called unsteady.
+- `drift`: the tempo of the last third of the take against the first third, in
+  percent (the median stretch of each). +3 means it ended 3% faster.
+  `startBpm` and `endBpm` are those two tempos.
+
+Three things that are not the band's doing are kept out
+(`src/analysis/tightness.ts`):
+
+- a skipped beat (an interval twice the usual) counts as two beats and a
+  double-time tick as half a beat, so an 8-beat stretch has the same tempo
+  either way;
+- a gap of more than 4.5 beats is a pause: the stretch under way is dropped;
+- the odd interval where the worker's 60-second chunks join (about one a
+  minute) lands in one stretch out of about fifteen, and the medians ignore it.
+
+A take needs 6 stretches (about 50 beats) for either number; shorter ones have
+`tightness: null`.
+
+**Cost.** A song page needs the beat map of every session the song was played
+in, each 10-15 thousand numbers. Parsed maps are kept in memory
+(`src/analysis/beatMaps.ts`, up to 300 of them, about 30 MB). A map is named by
+its `analysis` row's id and `created_at`, which the worker renews when it
+rewrites the row, so each request asks for those two columns and fetches only
+the maps it does not hold in that version; a re-analysed session is read again.
+Per take the work is then a binary search and a pass over its beats. Measured
+on PGlite with 70 sessions of 13,000 beats and a song with 130 takes in 65 of
+them: 44 ms a page, 230 ms for the first one after a start. The song's typical
+take length is read once per page (joined per take, it cost half a second).
+
+**Overview.** The song list (`GET /api/songs`) carries `sessionCount`,
+`lastPlayedAt` (the latest session with any take of the song) and `createdAt`,
+from which the player lists the most played songs (by full takes), the ones
+added last, and the ones not played for more than 60 days. That query reads
+regions and sessions only, never a beat map.
 
 ### Mixes
 

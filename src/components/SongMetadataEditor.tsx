@@ -2,6 +2,8 @@ import { FormEvent, useState } from 'react'
 import type { MetadataCandidate, SongDetail, SongInput, SongMetadata } from '../../backend/src/api/types'
 import { ApiError, deleteSongCover, fetchSongCover, patchSong, searchMetadata } from '../api'
 import { candidateLine, candidatePatch } from '../songs/songs'
+import { parseOriginalBpm } from '../songs/stats'
+import { addTap, tapBpm } from '../tempo/tapTempo'
 
 export type SongMetadataEditorProps = {
     song: SongDetail,
@@ -21,6 +23,9 @@ export function SongMetadataEditor({ song, onChange, onClose }: SongMetadataEdit
     const [year, setYear] = useState(song.year === null ? '' : String(song.year));
     const [spotifyUrl, setSpotifyUrl] = useState(song.spotifyUrl ?? '');
     const [youtubeUrl, setYoutubeUrl] = useState(song.youtubeUrl ?? '');
+    const [originalBpm, setOriginalBpm] = useState(song.originalBpm === null ? '' : String(song.originalBpm));
+    // times of the taps on the "Tap" button (tempo/tapTempo.ts)
+    const [taps, setTaps] = useState<number[]>([]);
 
     const [searchTitle, setSearchTitle] = useState(song.title);
     const [searchArtist, setSearchArtist] = useState(song.artist ?? '');
@@ -49,7 +54,18 @@ export function SongMetadataEditor({ song, onChange, onClose }: SongMetadataEdit
         setYear(m.year === null ? '' : String(m.year));
         setSpotifyUrl(m.spotifyUrl ?? '');
         setYoutubeUrl(m.youtubeUrl ?? '');
+        setOriginalBpm(m.originalBpm === null ? '' : String(m.originalBpm));
+        setTaps([]);
         onChange(m);
+    };
+
+    // Tapping along with the record fills the field in; it is saved with the rest.
+    const tap = () => {
+        const next = addTap(taps, performance.now());
+        setTaps(next);
+        const bpm = tapBpm(next);
+        if (bpm !== null)
+            setOriginalBpm(String(bpm));
     };
 
     const loadCover = async () => {
@@ -87,7 +103,13 @@ export function SongMetadataEditor({ song, onChange, onClose }: SongMetadataEdit
             setError('The year should be a number like 1970.');
             return;
         }
+        const bpm = parseOriginalBpm(originalBpm);
+        if (bpm === undefined) {
+            setError('The original tempo should be a number of beats per minute, 20 to 400.');
+            return;
+        }
         const body: Partial<SongInput> = {
+            originalBpm: bpm,
             artist: artist.trim() || null,
             release: release.trim() || null,
             year: y,
@@ -144,6 +166,18 @@ export function SongMetadataEditor({ song, onChange, onClose }: SongMetadataEdit
                     <input id="songSpotify" value={spotifyUrl} placeholder="https://open.spotify.com/track/…" onChange={e => setSpotifyUrl(e.target.value)} disabled={busy !== null} />
                     <label htmlFor="songYoutube">YouTube link</label>
                     <input id="songYoutube" value={youtubeUrl} placeholder="https://www.youtube.com/watch?v=…" onChange={e => setYoutubeUrl(e.target.value)} disabled={busy !== null} />
+                    <label htmlFor="songBpm">Original tempo (BPM)</label>
+                    <div className="tapTempo">
+                        <input id="songBpm" value={originalBpm} inputMode="decimal" maxLength={6} placeholder="e.g. 120"
+                            onChange={e => { setOriginalBpm(e.target.value); setTaps([]); }} disabled={busy !== null} />
+                        <button type="button" onClick={tap} disabled={busy !== null}
+                            title="Tap along with the recording, a tap on every beat; a pause of two seconds starts over">Tap</button>
+                        <span className="hint" aria-live="polite">
+                            {taps.length === 0 ? 'Type it, or tap the beat. Takes are shown as a percentage of it.'
+                                : taps.length === 1 ? 'Keep tapping…'
+                                : `${tapBpm(taps)} BPM from ${taps.length} taps`}
+                        </span>
+                    </div>
                 </div>
                 <div className="row">
                     <button type="submit" disabled={busy !== null}>{busy === 'save' ? 'Saving…' : 'Save'}</button>

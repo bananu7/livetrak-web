@@ -85,6 +85,10 @@ describe('song read API', () => {
             regionId: takeNew, sessionId: newer, sessionFolder: '261206_104345', sessionTitle: 'Friday',
             recordedAt: '2026-12-06T09:43:45.000Z', startSeconds: 100, endSeconds: 300, bpm: 121.5,
             source: 'manual', confirmed: true, takeType: 'full',
+            // the only confirmed full take with a tempo is its own reference
+            tempoPercent: 100, tempoFolded: null,
+            // its session has no beat map
+            tightness: null,
         });
         // one confirmed take is too few to go by: all four set the typical length
         expect(body!.typicalSeconds).toBe(200);
@@ -131,7 +135,11 @@ describe('song read API', () => {
         expect((await get(empty)).body).toEqual({
             id: empty, title: 'Nothing yet', notes: null, typicalSeconds: null, takes: [], sessionNotes: [],
             artist: null, release: null, year: null, mbRecordingId: null, mbReleaseId: null,
-            coverUrl: null, spotifyUrl: null, youtubeUrl: null,
+            coverUrl: null, spotifyUrl: null, youtubeUrl: null, originalBpm: null,
+            stats: {
+                firstPlayed: null, lastPlayed: null, sessionCount: 0, fullTakes: 0, partialTakes: 0, falseStarts: 0,
+                sessions: [], tempoReference: null,
+            },
         });
     });
 

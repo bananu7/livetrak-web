@@ -54,7 +54,7 @@ describe('song metadata', () => {
             const song = await newSong('Paranoid');
             expect(song).toMatchObject({
                 artist: null, release: null, year: null, mbRecordingId: null, mbReleaseId: null,
-                coverUrl: null, spotifyUrl: null, youtubeUrl: null,
+                coverUrl: null, spotifyUrl: null, youtubeUrl: null, originalBpm: null,
             });
 
             const picked = await json<Song>(await send('PATCH', `/api/songs/${song.id}`, {

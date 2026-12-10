@@ -118,6 +118,8 @@ export interface SongsTable {
     coverMime: string | null;
     spotifyUrl: string | null;
     youtubeUrl: string | null;
+    // tempo of the original recording, typed in by an editor (migration 0008)
+    originalBpm: number | null;
     createdAt: CreatedAt;
     updatedAt: UpdatedAt;
 }

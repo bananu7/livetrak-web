@@ -16,7 +16,7 @@ const EXPECTED: Record<string, string[]> = {
     tracks: ['id', 'session_id', 'file', 'channel', 'channel_count', 'name', 'position', 'created_at', 'updated_at'],
     markers: ['id', 'session_id', 'marker_index', 'position_seconds', 'label'],
     songs: ['id', 'title', 'notes', 'created_at', 'updated_at', 'artist', 'release', 'year', 'mb_recording_id',
-        'mb_release_id', 'cover_file', 'cover_mime', 'spotify_url', 'youtube_url'],
+        'mb_release_id', 'cover_file', 'cover_mime', 'spotify_url', 'youtube_url', 'original_bpm'],
     song_attachments: ['id', 'song_id', 'filename', 'stored_name', 'mime_type', 'size', 'label', 'instrument', 'uploaded_by', 'created_at'],
     regions: ['id', 'session_id', 'start_seconds', 'end_seconds', 'song_id', 'source', 'confidence', 'confirmed_by', 'confirmed_at', 'created_at', 'updated_at', 'rejected_at', 'rejected_by'],
     notes: ['id', 'session_id', 'region_id', 'at_seconds', 'author_id', 'body', 'created_at', 'updated_at'],
