@@ -5,6 +5,8 @@ export type RotaryEncoderProps = {
     zeroAtCenter?: boolean,
     value: number,
     setValue?: (v: number) => void,
+    // how much one wheel notch changes the value; defaults to 0.05
+    step?: number,
 }
 
 export function RotaryEncoder(props: PropsWithChildren<RotaryEncoderProps>) {
@@ -16,7 +18,7 @@ export function RotaryEncoder(props: PropsWithChildren<RotaryEncoderProps>) {
         if (!props.setValue)
             return;
         
-        const delta = 0.05;
+        const delta = props.step ?? 0.05;
 
         const minVal = zeroAtCenter ? -1 : 0;
 
@@ -25,7 +27,7 @@ export function RotaryEncoder(props: PropsWithChildren<RotaryEncoderProps>) {
         } else if (e.deltaY > 0 && props.value > minVal) { // TODO make sure it never gets below minVal
             props.setValue(props.value - delta);
         }       
-    }, [props.value]);
+    }, [props.value, props.setValue, props.step, zeroAtCenter]);
 
     return (
         <div className="rotaryWrapper" onWheel={wheelHandler}>
