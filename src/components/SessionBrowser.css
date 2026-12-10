@@ -1,0 +1,276 @@
+.sessionBrowser {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    font-size: 15px;
+}
+
+.sessionBrowser .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-bottom: 1px solid #333;
+}
+
+.sessionBrowser .tabs button {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 4px;
+    font-size: 14px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.55);
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+}
+
+.sessionBrowser .tabs button[aria-selected='true'] {
+    color: rgba(255, 255, 255, 0.87);
+    border-bottom-color: #76a4cd;
+}
+
+.sessionBrowser .tabs .count {
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.sessionBrowser .tabs .dirty {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ff8a3d;
+}
+
+.sessionBrowser .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.sessionBrowser .empty {
+    margin: 12px 10px;
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.sessionBrowser .time {
+    font-family: monospace;
+    font-size: 14px;
+    color: #999;
+    white-space: nowrap;
+}
+
+.sessionBrowser .row,
+.sessionBrowser .noteRow {
+    display: grid;
+    grid-template-columns: 4.6em minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 8px 8px 10px;
+    border-bottom: 1px solid #262626;
+    border-left: 2px solid transparent;
+}
+
+.sessionBrowser .row,
+.sessionBrowser .noteRow.clickable {
+    cursor: pointer;
+}
+
+.sessionBrowser .row:hover,
+.sessionBrowser .noteRow.clickable:hover,
+.sessionBrowser .mixRow:not(.free):hover {
+    background: #1a1a1a;
+}
+
+.sessionBrowser .row.selected {
+    background: #16263a;
+    border-left-color: #76a4cd;
+}
+
+/* long song titles wrap to two lines, then end in an ellipsis */
+.sessionBrowser .row .title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.sessionBrowser .muted {
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.sessionBrowser .row .meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.55);
+    white-space: nowrap;
+}
+
+.sessionBrowser .hasMix {
+    color: #ff8a3d;
+    font-weight: 600;
+}
+
+.sessionBrowser .unreviewedDot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f0c040;
+}
+
+.sessionBrowser .row.marker {
+    padding-block: 5px;
+}
+
+.sessionBrowser .row.marker .title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+}
+
+.sessionBrowser .markerDot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #4ec144;
+}
+
+.sessionBrowser .noteRow {
+    grid-template-columns: 4.6em minmax(0, 1fr);
+    padding-block: 9px;
+}
+
+.sessionBrowser .noteBody {
+    font-size: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.sessionBrowser .noteMeta,
+.sessionBrowser .mixMeta {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.sessionBrowser .mixRow {
+    padding: 10px 10px 10px 12px;
+    border-bottom: 1px solid #262626;
+    border-left: 2px solid transparent;
+    cursor: pointer;
+}
+
+.sessionBrowser .mixRow.free {
+    cursor: default;
+}
+
+.sessionBrowser .mixRow.on {
+    border-left-color: #ff8a3d;
+    background: #1f1710;
+}
+
+.sessionBrowser .mixRow.free.on {
+    border-left-color: #999;
+    background: #1a1a1a;
+}
+
+.sessionBrowser .mixTitle {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.sessionBrowser .mixTitle .time {
+    font-weight: 400;
+}
+
+.sessionBrowser .mixActions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.sessionBrowser .mixActions b {
+    margin-right: auto;
+    font-size: 13px;
+    font-weight: 600;
+    color: #ff8a3d;
+}
+
+.sessionBrowser .mixActions .btn.danger {
+    margin-left: auto;
+}
+
+.sessionBrowser .foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-top: 8px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.sessionBrowser .composer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.sessionBrowser .composer textarea {
+    height: 56px;
+    resize: none;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 15px;
+    color: rgba(255, 255, 255, 0.87);
+    background: #1a1a1a;
+    border: 1px solid #555;
+    border-radius: 6px;
+    box-sizing: border-box;
+}
+
+.sessionBrowser .composer textarea:focus {
+    outline: 2px solid #76a4cd;
+    outline-offset: -1px;
+}
+
+.sessionBrowser .composerRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sessionBrowser .composerRow .seg {
+    flex: 1;
+    min-width: 0;
+}
+
+.sessionBrowser .composerRow .seg button {
+    flex: none;
+    height: 28px;
+    padding: 0 9px;
+    font-size: 13px;
+}
+
+.sessionBrowser .composerRow .seg button.song {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.sessionBrowser .browserError {
+    padding-top: 6px;
+    font-size: 13px;
+    color: #f0c040;
+}

@@ -3,7 +3,7 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    JobsOverview, MixInput, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionMix, SessionRegion, SessionSummary, SessionTrack,
+    JobsOverview, MixInput, NoteInput, RegionInput, RegionPatch, RegionTempo, SessionDetail, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
     Song, SongDetail, SongInput, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
@@ -123,6 +123,12 @@ export function deleteRegion(id: number): Promise<void> {
 // the beats the analysis worker tracked in a region; empty if it hasn't
 export function getRegionTempo(id: number): Promise<RegionTempo> {
     return request(`/api/regions/${id}/tempo`);
+}
+
+// --- notes (writes need editor) -------------------------------------------------
+
+export function createNote(sessionId: number, body: NoteInput): Promise<SessionNote> {
+    return request(`/api/sessions/${sessionId}/notes`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 // --- mixes (writes need editor) -------------------------------------------------

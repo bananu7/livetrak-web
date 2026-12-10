@@ -1,0 +1,81 @@
+.songBar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    min-height: 62px;
+    padding: 12px 16px;
+    box-sizing: border-box;
+    text-align: left;
+    background: #111;
+    border: 1px solid #444;
+    border-radius: 6px;
+}
+
+.songBar.editing {
+    border-color: #76a4cd;
+}
+
+.songBar .spacer {
+    flex: 1;
+}
+
+.songBar .songName {
+    font-size: 18px;
+    overflow-wrap: anywhere;
+}
+
+.songBar .songTimes {
+    font-family: monospace;
+    font-size: 14px;
+    color: #bbb;
+    white-space: nowrap;
+}
+
+.songBar .reviewState {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: #f0c040;
+    white-space: nowrap;
+}
+
+.songBar .unreviewedDot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f0c040;
+}
+
+.songBar .songTitleForm {
+    display: flex;
+    gap: 6px;
+    flex: 1 1 380px;
+    max-width: 560px;
+}
+
+.songBar .songTitleForm input {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 15px;
+    color: rgba(255, 255, 255, 0.87);
+    background: #1a1a1a;
+    border: 1px solid #555;
+    border-radius: 6px;
+    box-sizing: border-box;
+}
+
+.songBar .songTitleForm input:focus {
+    outline: 2px solid #76a4cd;
+    outline-offset: -1px;
+}
+
+.songBar .songBarError {
+    flex-basis: 100%;
+    font-size: 13px;
+    color: #f0c040;
+}

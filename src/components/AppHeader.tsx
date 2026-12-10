@@ -11,7 +11,7 @@ export type AppHeaderProps = {
 
 const current = (on: boolean) => on ? { 'aria-current': 'page' as const } : {};
 
-// The bar across the top of every page except the player: where you are, what
+// The bar across the top of every page: where you are, what
 // you may do (upload for editors, the worker for admins) and who you are.
 export function AppHeader({ me, page, onSignOut }: AppHeaderProps) {
     return (

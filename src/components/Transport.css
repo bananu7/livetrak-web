@@ -1,5 +1,37 @@
-div.transportControls {
-	display: grid;
-	grid-template-columns: 1fr 1fr 1fr;
-	gap: 10px;
+.transportControls {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+}
+
+.transportControls button {
+    height: 40px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.87);
+    background: #1f1f1f;
+    border: 1px solid #333;
+    border-radius: 6px;
+}
+
+.transportControls button:hover {
+    border-color: #646464;
+}
+
+.transportControls button.play {
+    background: #1A67AB;
+    border-color: transparent;
+    color: #fff;
+}
+
+.transportControls button.play:hover {
+    background: #2378c4;
+}
+
+.transportControls svg {
+    width: 16px;
+    height: 16px;
 }

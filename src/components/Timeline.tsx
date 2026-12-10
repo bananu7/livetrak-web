@@ -8,6 +8,7 @@ import { RegionLane } from './RegionLane';
 import { TempoLane } from './TempoLane';
 import { TempoPoint, tempoAt } from '../tempo/tempoCurve';
 import type { SessionRegion } from '../../backend/src/api/types';
+import type { Bounds, Edge } from '../player/playerState';
 import './Timeline.css'
 
 export type TimelineLane = {
@@ -43,6 +44,15 @@ export type TimelineProps = {
     onSelectRegion?: (region: SessionRegion) => void,
     // a lane with the tempo line, above the waveforms
     tempo?: TimelineTempo | null,
+    // edit mode: the selected song's edges get handles to drag; the rest of
+    // the view is dimmed
+    edit?: {
+        bounds: Bounds,
+        onDrag: (edge: Edge, time: ProjectTimeSeconds) => void,
+        onCommit: () => void,
+    } | null,
+    // notes at a time, as small flags on the marker row
+    notes?: { key: string, time: ProjectTimeSeconds, text: string }[],
 }
 
 const KEY_STEP_SECONDS = 5;
@@ -67,8 +77,8 @@ export function Timeline(props: TimelineProps) {
     const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0)
             return;
-        // Markers and regions handle their own clicks; don't start a drag from them.
-        if ((e.target as Element).closest('.marker, .region'))
+        // Markers, notes, regions and edge handles handle their own clicks; don't start a drag from them.
+        if ((e.target as Element).closest('.marker, .noteFlag, .region, .edgeHandle'))
             return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -116,6 +126,11 @@ export function Timeline(props: TimelineProps) {
         const click = () => props.setProjectTime(m);
         return (<Marker time={m} key={i} onClick={click} view={view} />);
     });
+    const notes = props.notes?.map(n => inView(n.time, view) &&
+        <div key={n.key} className="noteFlag" title={`${formatProjectTime(n.time)}\n${n.text}`}
+            style={{ left: `${viewFraction(n.time, view) * 100}%` }}
+            onClick={() => props.setProjectTime(n.time)} />
+    );
     const hasLanes = props.lanes !== undefined && props.lanes.length > 0;
     return(
         <div className="timelineWrapper">
@@ -162,8 +177,10 @@ export function Timeline(props: TimelineProps) {
                             <div className="playhead" style={{ left: `${viewFraction(shownTime, view) * 100}%` }} />}
                     </div>
                 }
+                {props.edit && <EditOverlay edit={props.edit} view={view} timeAt={timeAt} />}
                 <div className="timelineTrack">
                     {markers}
+                    {notes}
                     <Scrubber
                         projectTime={ shownTime }
                         view={ view }
@@ -172,6 +189,65 @@ export function Timeline(props: TimelineProps) {
                 </div>
             </div>
         </div>
+    );
+}
+
+type EditOverlayProps = {
+    edit: NonNullable<TimelineProps['edit']>,
+    view: TimelineView,
+    timeAt: (clientX: number) => ProjectTimeSeconds,
+};
+
+// Dims what's outside the song and puts a handle on each of its edges.
+function EditOverlay({ edit, view, timeAt }: EditOverlayProps) {
+    const [dragging, setDragging] = useState<Edge | null>(null);
+    // the ref, not the state, decides: pointerup and lostpointercapture both
+    // arrive before a re-render, and the drag must commit once
+    const draggingRef = useRef<Edge | null>(null);
+    const start = clamp(viewFraction(edit.bounds.startSeconds, view), 0, 1) * 100;
+    const end = clamp(viewFraction(edit.bounds.endSeconds, view), 0, 1) * 100;
+
+    const finish = (edge: Edge) => {
+        if (draggingRef.current !== edge)
+            return;
+        draggingRef.current = null;
+        setDragging(null);
+        edit.onCommit();
+    };
+
+    const handle = (edge: Edge, left: number) => (
+        <div
+            className={dragging === edge ? 'edgeHandle dragging' : 'edgeHandle'}
+            style={{ left: `${left}%` }}
+            role="separator"
+            aria-label={edge === 'start' ? 'Song start' : 'Song end'}
+            onPointerDown={e => {
+                if (e.button !== 0)
+                    return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                draggingRef.current = edge;
+                setDragging(edge);
+            }}
+            onPointerMove={e => {
+                if (draggingRef.current === edge)
+                    edit.onDrag(edge, timeAt(e.clientX));
+            }}
+            onPointerUp={() => finish(edge)}
+            onLostPointerCapture={() => finish(edge)}
+        >
+            <div className="grip" />
+        </div>
+    );
+
+    return (
+        <>
+            <div className="editDim" style={{ left: 0, width: `${start}%` }} />
+            <div className="editDim" style={{ left: `${end}%`, right: 0 }} />
+            {handle('start', start)}
+            {handle('end', end)}
+        </>
     );
 }
 
