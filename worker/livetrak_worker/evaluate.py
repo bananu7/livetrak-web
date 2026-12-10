@@ -79,6 +79,11 @@ can still match the long one; then only the short one counts as glued and no
 prediction does. "Invented regions" in a report are `invented` and
 `invented_rejected`, shown apart.
 
+`--compare` also counts the golden regions' kinds per `regions.source`
+(`by_source`): an `auto` region is a proposal a person kept, usually with the
+bounds the pipeline gave it, so it agrees with the pipeline by construction;
+only a `manual` one was drawn or cut by hand.
+
 Also reported over the matched pairs: mean IoU, and the mean absolute start
 and end error in seconds.
 
@@ -668,7 +673,7 @@ def derive(counts: dict[str, Any]) -> dict[str, Any]:
 class SessionResult:
     id: int
     folder: str
-    golden: list[dict[str, Any]]     # id, start, end, songId, song, kind, matched (prediction index)
+    golden: list[dict[str, Any]]     # id, start, end, songId, song, source, kind, matched (prediction index)
     predicted: list[dict[str, Any]]  # start, end, confidence, kind, matched (golden region id), iou
     rejected: list[dict[str, Any]]   # id, start, end
     missing: list[str]               # track files not found
@@ -798,7 +803,8 @@ def run(sessions: Sequence[TruthSession], params: seg.Params = seg.Params(), *,
         out.append(SessionResult(
             id=session.id, folder=session.folder, missing=missing, counts=counts, metrics=derive(counts),
             golden=[{"id": g.id, "start": g.start, "end": g.end, "songId": g.song_id, "song": g.song,
-                     "kind": found.golden[gi], "matched": by_g.get(gi)} for gi, g in enumerate(golden)],
+                     "source": g.source, "kind": found.golden[gi], "matched": by_g.get(gi)}
+                    for gi, g in enumerate(golden)],
             predicted=[{"start": s.start, "end": s.end, "confidence": s.confidence, "kind": found.predicted[pi],
                         "matched": golden[by_p[pi][0]].id if pi in by_p else None,
                         "iou": by_p[pi][1] if pi in by_p else None} for pi, s in enumerate(spans)],
@@ -906,9 +912,38 @@ def flatten(value: Any, prefix: str = "") -> dict[str, float | None]:
     return {}
 
 
+def by_source(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """A results file's golden regions per `regions.source`: how many, of each
+    kind, and the matched ones' mean start and end error.
+
+    An `auto` region is a proposal a person kept, usually with the bounds the
+    pipeline gave it at the time, so it agrees with the pipeline by
+    construction; a `manual` one was drawn or cut by hand. A change that only
+    moves `auto` regions' numbers may be the truth's bias, not the pipeline's
+    merit. Empty for results written before the source was recorded.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for s in results.get("sessions", []):
+        for g in s.get("golden", []):
+            if g.get("source") is None:
+                continue
+            c = out.setdefault(g["source"], {"golden": 0, **{k: 0 for k in GOLDEN_KINDS}, "start": 0.0, "end": 0.0})
+            c["golden"] += 1
+            c[g["kind"]] += 1
+            if g["matched"] is not None:
+                p = s["predicted"][g["matched"]]
+                c["start"] += abs(p["start"] - g["start"])
+                c["end"] += abs(p["end"] - g["end"])
+    return {source: {"golden": c["golden"], **{k: c[k] for k in GOLDEN_KINDS},
+                     "mean_start_error": ratio(c["start"], c["matched"]),
+                     "mean_end_error": ratio(c["end"], c["matched"])}
+            for source, c in sorted(out.items())}
+
+
 def compare(a: dict[str, Any], b: dict[str, Any], a_name: str = "a", b_name: str = "b") -> str:
     """Two results files side by side: what changed between the runs, then
-    every total metric before, after and the difference."""
+    every total metric before, after and the difference, the golden regions
+    by source, and a line per session."""
     lines = [f"a: {a_name}  ({a.get('createdAt')}, commit {str((a.get('git') or {}).get('commit'))[:10]})",
              f"b: {b_name}  ({b.get('createdAt')}, commit {str((b.get('git') or {}).get('commit'))[:10]})"]
     for label in ("params", "pipeline"):
@@ -938,6 +973,13 @@ def compare(a: dict[str, Any], b: dict[str, Any], a_name: str = "a", b_name: str
     for key in dict.fromkeys([*ta, *tb]):
         rows.append([key, number(ta.get(key)), number(tb.get(key)), delta(ta.get(key), tb.get(key))])
     lines.append(table(rows))
+
+    sa, sb = flatten(by_source(a)), flatten(by_source(b))
+    if sa and sb:
+        rows = [["golden by source", "a", "b", "delta"]]
+        for key in dict.fromkeys([*sa, *sb]):
+            rows.append([key, number(sa.get(key)), number(sb.get(key)), delta(sa.get(key), sb.get(key))])
+        lines += ["", table(rows)]
 
     by_folder = {s["folder"]: s for s in b.get("sessions", [])}
     rows = [["session", "F a", "F b", "delta", "bound. F@5 a", "bound. F@5 b", "delta"]]
