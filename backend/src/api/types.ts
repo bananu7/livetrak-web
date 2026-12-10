@@ -144,10 +144,18 @@ export type ChannelState = {
 
 export type BusState = { volumeDb: number, mute: boolean };
 
+// Optional: older mixes lack it and play with the defaults (2 s, 10 ms).
+export type ReverbState = {
+    decayS: number,            // 0.1..10
+    preDelayMs: number,        // 0..500
+};
+
+export type FxReturnState = BusState & { reverb?: ReverbState };
+
 export type MixData = {
     channels: Record<string, ChannelState>,
     master: BusState,
-    fxReturn: BusState,
+    fxReturn: FxReturnState,
 };
 
 // GET /api/mix-templates -> MixTemplate[]

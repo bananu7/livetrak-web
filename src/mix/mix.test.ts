@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { MixData, SessionMix } from '../../backend/src/api/types';
 import {
-    DEFAULT_CHANNEL, dbToFader, defaultMix, eqDbToKnob, faderToDb, fitMix, knobToEqDb, nextSongMix, regionMixes, sameMix,
+    DEFAULT_CHANNEL, DEFAULT_REVERB, dbToFader, decaySToKnob, defaultMix, eqDbToKnob, faderToDb, fitMix, knobToDecayS,
+    knobToEqDb, knobToPreDelayMs, nextSongMix, preDelayMsToKnob, regionMixes, sameMix,
 } from './mix';
 
 function mix(id: number, regionId: number | null, data: MixData, updatedAt = '2026-12-10T10:00:00Z'): SessionMix {
@@ -34,6 +35,13 @@ describe('mix', () => {
         expect(fitted.channels['C.m4a']).toEqual(DEFAULT_CHANNEL);
     });
 
+    it('gives mixes saved before the reverb controls the default reverb', () => {
+        const old: MixData = { ...defaultMix(['A.m4a']), fxReturn: { volumeDb: -3, mute: false } };
+        expect(fitMix(old, ['A.m4a']).fxReturn).toEqual({ volumeDb: -3, mute: false, reverb: DEFAULT_REVERB });
+        const own = { ...old, fxReturn: { ...old.fxReturn, reverb: { decayS: 5, preDelayMs: 50 } } };
+        expect(fitMix(own, ['A.m4a']).fxReturn.reverb).toEqual({ decayS: 5, preDelayMs: 50 });
+    });
+
     it('compares mixes regardless of key order', () => {
         const a = defaultMix(['A.m4a', 'B.m4a']);
         const b: MixData = { fxReturn: a.fxReturn, master: { mute: false, volumeDb: 0 }, channels: { 'B.m4a': DEFAULT_CHANNEL, 'A.m4a': DEFAULT_CHANNEL } };
@@ -50,6 +58,13 @@ describe('mix', () => {
         expect(knobToEqDb(0.5)).toBe(7.5);
         expect(eqDbToKnob(7.5)).toBe(0.5);
         expect(eqDbToKnob(24)).toBe(1);
+        expect(knobToDecayS(0)).toBe(0.2);
+        expect(knobToDecayS(1)).toBe(8);
+        expect(knobToDecayS(decaySToKnob(2))).toBe(2);
+        expect(decaySToKnob(20)).toBe(1);
+        expect(knobToPreDelayMs(0.05)).toBe(10);
+        expect(preDelayMsToKnob(10)).toBe(0.05);
+        expect(preDelayMsToKnob(500)).toBe(1);
     });
 
     it('picks the newest mix of each region', () => {
