@@ -40,8 +40,12 @@ export type BackfillOptions = {
     force?: boolean,
     // also sessions with no drum track named
     withoutDrums?: boolean,
+    // instead of unanalysed sessions: analysed ones that have no beat map yet
+    // (analysed before the worker tracked the whole session's beats)
+    missingBeats?: boolean,
 };
 
+// `done`: sessions the run had nothing to do for (analysed; with missingBeats: have a beat map)
 export type BackfillCounts = { queued: number, alreadyQueued: number, done: number, noDrums: number };
 
 // Newest sessions first: they're the ones people open.
@@ -51,12 +55,24 @@ export async function queueAnalysis(db: Kysely<Database>, opts: BackfillOptions 
         .select(eb => eb.exists(eb.selectFrom('analysis').select('analysis.id')
             .whereRef('analysis.sessionId', '=', 'sessions.id')
             .where('analysis.kind', '=', 'analysis-run')).as('analysed'))
+        .select(eb => eb.exists(eb.selectFrom('analysis').select('analysis.id')
+            .whereRef('analysis.sessionId', '=', 'sessions.id')
+            .where('analysis.kind', '=', 'beats')).as('hasBeats'))
         .orderBy('sessions.folder', 'desc');
     if (opts.folders?.length)
         q = q.where('sessions.folder', 'in', opts.folders);
     const counts: BackfillCounts = { queued: 0, alreadyQueued: 0, done: 0, noDrums: 0 };
     for (const s of await q.execute()) {
-        if (s.analysed && !opts.force) {
+        // `done` = nothing to do for this run: analysed already, or (missingBeats)
+        // it has its beat map
+        if (opts.missingBeats) {
+            if (!s.analysed)
+                continue;
+            if (s.hasBeats) {
+                counts.done++;
+                continue;
+            }
+        } else if (s.analysed && !opts.force) {
             counts.done++;
             continue;
         }

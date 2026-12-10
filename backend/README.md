@@ -15,6 +15,7 @@ lockfile).
 |---|---|
 | `src/db/migrations/` | Schema, as SQL. Shared with the Python analysis worker: change it only through a new migration. |
 | `src/db/schema.ts` | Kysely types for the tables (camelCase; the DB is snake_case via `CamelCasePlugin`). |
+| `src/analysis/` | Queueing analysis (`backfill.ts`), the drum-name rule (`drums.ts`), region tempo from the beat map (`beats.ts`). |
 | `src/db/jobs.ts` | Job queue protocol: enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete, fail, requeue stale. |
 | `src/auth.ts` | Better Auth: username + password (username plugin), public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
@@ -46,7 +47,7 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
-| GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beat times (seconds from the session start) the analysis worker tracked in the region, for the player's tempo line; `{ bpm: null, beats: [] }` if it hasn't measured the region |
+| GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beats (seconds from the session start) inside the region's current bounds, read off the session's beat map, for the player's tempo line; `{ bpm: null, beats: [] }` if the worker hasn't analysed the session or nobody plays there |
 | GET | `/api/songs/:id/cover` | listener | The song's cached cover image (JPEG, PNG or WebP); 404 without one. The URL in `coverUrl` carries a version, so it is cached for a year |
 | GET | `/api/songs/:id` | listener | `SongDetail`: the song with its metadata (artist, release, year, MusicBrainz ids, `coverUrl`, links), its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`; newest session first) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
 | GET | `/api/songs/:id/attachments` | listener | `SongAttachment[]`, oldest first: the song's sheet music, tabs and charts |
@@ -320,7 +321,8 @@ Per folder (`YYMMDD_HHMMSS`; anything else, and folders without track files, is 
 ## Analysis
 
 The analysis worker (`worker/`, Python) takes `analyze-session` jobs from the
-queue and writes peaks, auto song regions and tempo to the database.
+queue and writes peaks, auto song regions and the session's beat map to the
+database.
 
 It finds the songs on the drums, so **only sessions with a drum track are
 queued**: one whose name the worker's rule recognises ("Kick", "SN top", "OH L",
@@ -335,14 +337,27 @@ after the worker changes:
 kubectl exec $B -- node dist/cli/analyze.js                 # every session not analysed yet (priority 0)
 kubectl exec $B -- node dist/cli/analyze.js --folder 261206_104345 --force   # redo one
 kubectl exec $B -- node dist/cli/analyze.js --without-drums  # also sessions with no drum track named
-kubectl exec $B -- node dist/cli/analyze.js --tempo          # tempo for regions that have none
+kubectl exec $B -- node dist/cli/analyze.js --beats          # analysed sessions that have no beat map yet
 ```
 
 A session counts as analysed once the worker wrote its `analysis-run` row.
 
-Drawing a region or changing its bounds (a split, a merge, a dragged edge)
-queues a `region-tempo` job (priority 20) for just that region, since
-`analyze-session` only measures the auto regions it creates.
+### Tempo
+
+The worker tracks every beat of a session once (one `beats` row per session).
+A region's tempo is a query over that row, computed on read
+(`src/analysis/beats.ts`): the beats between the region's start and end, and
+BPM = 60 / the median interval between them (null with fewer than 5 beats).
+It is what `SessionRegion.bpm`, the takes on song pages and
+`GET /api/regions/:id/tempo` return. Drawing a region or changing its bounds
+(a split, a merge, a dragged edge) therefore queues nothing: the next read
+has the new tempo.
+
+Sessions analysed before the beat map existed have a `tempo` row per region
+instead, measured over the bounds the region had then. Those are still served
+for a session until it has a beat map, and ignored after. `analyze --beats`
+queues exactly those sessions (priority 0); like any re-analysis it also
+replaces the session's unreviewed auto regions.
 
 ## Uploads
 
