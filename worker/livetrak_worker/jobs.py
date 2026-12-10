@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -105,14 +105,10 @@ def analyze_session(ctx: Context, session_id: int) -> dict[str, Any]:
     # 2. segmentation
     ctx.checkpoint()
     analysed = [t for t in tracks if t.id in features]
-    weights = seg.track_weights([t.name for t in analysed], ctx.segment_params.drum_weight)
-    levels = seg.combine_levels([features[t.id].rms for t in analysed], weights)
     params = ctx.segment_params
-    if params.frame_seconds != FRAME_SECONDS:
-        raise ValueError("segment params frame_seconds must match the feature frame")
-    drums = [t for t in analysed if seg.is_drum_track(t.name)]
-    drum_levels = seg.combine_levels([features[t.id].rms for t in drums], [1.0] * len(drums)) if drums else None
-    spans = seg.segment(levels, store.get_markers(session_id), params, drum_levels)
+    found = segment_tracks(analysed, {t.id: features[t.id].rms for t in analysed},
+                           store.get_markers(session_id), params)
+    spans, levels, drums, drum_levels = found.spans, found.levels, found.drums, found.drum_levels
     regions = store.replace_auto_regions(session_id, spans)
     log.info("session %d: %d song spans found, %d new auto regions", session_id, len(spans), len(regions))
 
@@ -145,6 +141,31 @@ def analyze_session(ctx: Context, session_id: int) -> dict[str, Any]:
     store.upsert_analysis(session_id=session_id, track_id=None, region_id=None,
                           kind="analysis-run", version=RUN_VERSION, data=summary)
     return summary
+
+
+@dataclass
+class Segmentation:
+    spans: list[seg.Span]
+    # the combined level curve, and the drum tracks with theirs (None without drum tracks)
+    levels: np.ndarray
+    drums: list[Track]
+    drum_levels: np.ndarray | None
+
+
+def segment_tracks(tracks: list[Track], rms: dict[int, np.ndarray], markers: Sequence[float],
+                   params: seg.Params) -> Segmentation:
+    """Step 2 on its own: the song spans, from each track's loudness envelope.
+
+    Pure (no audio, no store), so the evaluation harness runs exactly what
+    the job runs, over cached envelopes, as often as it likes.
+    """
+    if params.frame_seconds != FRAME_SECONDS:
+        raise ValueError("segment params frame_seconds must match the feature frame")
+    weights = seg.track_weights([t.name for t in tracks], params.drum_weight)
+    levels = seg.combine_levels([rms[t.id] for t in tracks], weights)
+    drums = [t for t in tracks if seg.is_drum_track(t.name)]
+    drum_levels = seg.combine_levels([rms[t.id] for t in drums], [1.0] * len(drums)) if drums else None
+    return Segmentation(seg.segment(levels, markers, params, drum_levels), levels, drums, drum_levels)
 
 
 def beat_sources(tracks: list[Track], drums: list[Track], levels: np.ndarray, drum_levels: np.ndarray | None,

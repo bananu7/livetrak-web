@@ -96,7 +96,8 @@ Two marks tell the analysis what people have checked (migration `0005_golden_rej
 - **Golden sessions** (`sessions.golden_at`, `golden_by`). An admin marks a
   session golden once it has been checked by hand from end to end: every song
   labelled, bounds right, no false regions. `goldenAt` is in the session list
-  and detail. The analysis is tuned and scored against these sessions.
+  and detail. The analysis is tuned and scored against these sessions, by the
+  worker's evaluation harness (`worker/README.md`), which only reads them.
 - **Rejected regions** (`regions.rejected_at`, `rejected_by`). An editor rejects
   a region that isn't a song (a jam, noodling, talking, tuning). The row stays
   as a negative example, and the worker won't propose the same span again
