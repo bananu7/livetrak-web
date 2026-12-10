@@ -32,6 +32,20 @@ describe('parseMixData', () => {
         ].sort());
     });
 
+    it('takes the FX return reverb as optional, and checks it when given', () => {
+        const old = mix({});
+        expect(parseMixData(old)).toEqual({ ok: true, data: old });
+        const withReverb = { ...old, fxReturn: { ...old.fxReturn, reverb: { decayS: 3.5, preDelayMs: 40 } } };
+        expect(parseMixData(withReverb)).toEqual({ ok: true, data: withReverb });
+        const bad = { ...old, fxReturn: { ...old.fxReturn, reverb: { decayS: 0, extra: 1 } } };
+        expect(parseMixData(bad)).toMatchObject({ ok: false, errors: [
+            'data.fxReturn.reverb.preDelayMs: missing',
+            'data.fxReturn.reverb.extra: unknown field',
+            'data.fxReturn.reverb.decayS: expected a number in 0.1..10',
+            'data.fxReturn.reverb.preDelayMs: expected a number in 0..500',
+        ] });
+    });
+
     it('rejects non-objects, blank keys and too many channels', () => {
         expect(parseMixData(null)).toEqual({ ok: false, errors: ['data: expected an object'] });
         expect(parseMixData(mix({ ' ': channel() }))).toMatchObject({ ok: false, errors: ['data.channels[" "]: channel key must be 1-200 characters'] });

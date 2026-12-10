@@ -37,13 +37,26 @@ export type BusState = {
     mute: boolean,
 };
 
+// The FX bus's reverb. Optional: mixes saved before it existed use the
+// player's defaults (2 s decay, 10 ms pre-delay).
+export type ReverbState = {
+    decayS: number,
+    preDelayMs: number,
+};
+
+export type FxReturnState = BusState & {
+    reverb?: ReverbState,
+};
+
 export type MixData = {
     channels: Record<string, ChannelState>,
     master: BusState,
-    fxReturn: BusState,
+    fxReturn: FxReturnState,
 };
 
 const VOLUME_DB = [-120, 24] as const;
+const REVERB_DECAY_S = [0.1, 10] as const;
+const REVERB_PRE_DELAY_MS = [0, 500] as const;
 const EQ_DB = [-24, 24] as const;
 
 // Checks untrusted JSON against the format. Returns the data with exactly the
@@ -95,10 +108,23 @@ export function parseMixData(value: unknown): { ok: true, data: MixData } | { ok
         const b = v.object(raw, at, ['volumeDb', 'mute']);
         return { volumeDb: v.number(b?.volumeDb, `${at}.volumeDb`, VOLUME_DB), mute: v.boolean(b?.mute, `${at}.mute`) };
     };
+    const fxReturn = (raw: unknown): FxReturnState => {
+        const at = 'data.fxReturn';
+        const b = v.object(raw, at, ['volumeDb', 'mute'], ['reverb']);
+        const out: FxReturnState = { volumeDb: v.number(b?.volumeDb, `${at}.volumeDb`, VOLUME_DB), mute: v.boolean(b?.mute, `${at}.mute`) };
+        if (b && 'reverb' in b) {
+            const r = v.object(b.reverb, `${at}.reverb`, ['decayS', 'preDelayMs']);
+            out.reverb = {
+                decayS: v.number(r?.decayS, `${at}.reverb.decayS`, REVERB_DECAY_S),
+                preDelayMs: v.number(r?.preDelayMs, `${at}.reverb.preDelayMs`, REVERB_PRE_DELAY_MS),
+            };
+        }
+        return out;
+    };
     const data: MixData = {
         channels,
         master: bus(root.master, 'data.master'),
-        fxReturn: bus(root.fxReturn, 'data.fxReturn'),
+        fxReturn: fxReturn(root.fxReturn),
     };
     return errors.length > 0 ? { ok: false, errors } : { ok: true, data };
 }
@@ -122,8 +148,8 @@ export function rekeyChannels(data: MixData, map: (key: string) => string | unde
 class Checker {
     constructor(private readonly errors: string[]) {}
 
-    // A plain object; with `keys`, it must have exactly those keys.
-    object(value: unknown, at: string, keys: string[] | null): Record<string, unknown> | null {
+    // A plain object; with `keys`, it must have exactly those keys, plus any of `optional`.
+    object(value: unknown, at: string, keys: string[] | null, optional: string[] = []): Record<string, unknown> | null {
         if (typeof value !== 'object' || value === null || Array.isArray(value)) {
             this.errors.push(`${at}: expected an object`);
             return null;
@@ -134,7 +160,7 @@ class Checker {
                 if (!(k in obj))
                     this.errors.push(`${at}.${k}: missing`);
             for (const k of Object.keys(obj))
-                if (!keys.includes(k))
+                if (!keys.includes(k) && !optional.includes(k))
                     this.errors.push(`${at}.${k}: unknown field`);
         }
         return obj;

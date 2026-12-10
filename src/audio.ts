@@ -37,6 +37,12 @@ export type SimpleChannelController = {
     setGain: (gain: number) => void;
 }
 
+// The FX return also carries the reverb's settings, in seconds.
+export type FxChannelController = SimpleChannelController & {
+    setReverbDecay: (seconds: number) => void;
+    setReverbPreDelay: (seconds: number) => void;
+}
+
 export type Deleter = () => void;
 
 export class AudioSystem {
@@ -221,10 +227,12 @@ export class AudioSystem {
         }
     }
 
-    getFxChannelController(): SimpleChannelController {
+    getFxChannelController(): FxChannelController {
         return {
             setGain: (g: number) => this.fxMasterGainNode.gain.value = g,
             setMute: (m: boolean) => this.fxMasterMuteNode.gain.value = m ? 0 : 1,
+            setReverbDecay: (s: number) => this.reverb.setDecay(s),
+            setReverbPreDelay: (s: number) => this.reverb.setPreDelay(s),
         }
     }
 
