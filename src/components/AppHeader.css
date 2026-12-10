@@ -1,6 +1,9 @@
-/* Pages with the header fill the window instead of sitting centred in it. */
+/* Pages with the header fill the window instead of sitting centred in it.
+   place-items too: Chrome applies the body's justify-items to a block child
+   as well, which shrinks #root to its content's width. */
 body:has(.shell) {
     display: block;
+    place-items: normal;
 }
 
 #root:has(.shell) {

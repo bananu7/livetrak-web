@@ -37,7 +37,7 @@ export function Channel(props: ChannelProps) {
                 <Fader setValue={pos => set({ volumeDb: faderToDb(pos) })} value={dbToFader(s.volumeDb)} />
                 <Meter name={props.name} stereo={props.stereo} />
             </div>
-            <span>{props.name}</span>
+            <span className="channelName" title={props.name}>{props.name}</span>
         </div>
         </div>
     );

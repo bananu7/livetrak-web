@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionNote, SessionRegion } from '../../backend/src/api/types';
-import { MIN_SONG_SECONDS, dragEdge, edgeLimits, editView, followPlayhead, noteInput, notesList, shortDate } from './playerState';
+import { MIN_SONG_SECONDS, dragEdge, edgeLimits, editView, followPlayhead, noteInput, notesList, playheadLeft, shortDate } from './playerState';
 
 const region = (id: number, startSeconds: number, endSeconds: number): SessionRegion => ({
     id, startSeconds, endSeconds, songId: null, songTitle: null, source: 'auto',
@@ -74,6 +74,32 @@ describe('followPlayhead', () => {
 
     it('goes out to the whole session between songs', () => {
         expect(followPlayhead(view, 250, regions)).toEqual({ kind: 'whole' });
+    });
+});
+
+describe('playheadLeft', () => {
+    const stopped = { time: 150, playing: false, regionId: 1 };
+
+    it('is false while the playhead stays where it was', () => {
+        expect(playheadLeft(stopped, stopped)).toBe(false);
+    });
+
+    it('is true once a stopped playhead is put somewhere else', () => {
+        expect(playheadLeft(stopped, { ...stopped, time: 160 })).toBe(true);
+    });
+
+    it('is false while playing on inside the same song, and on the tick that starts or stops it', () => {
+        const playing = { time: 150, playing: true, regionId: 1 };
+        expect(playheadLeft(playing, { ...playing, time: 150.1 })).toBe(false);
+        expect(playheadLeft(stopped, { ...playing, time: 150.1 })).toBe(false);
+        expect(playheadLeft(playing, { ...stopped, time: 150.2 })).toBe(false);
+    });
+
+    it('is true in another song or in a gap, playing or not', () => {
+        const playing = { time: 199.9, playing: true, regionId: 1 };
+        expect(playheadLeft(playing, { ...playing, time: 200, regionId: null })).toBe(true);
+        expect(playheadLeft(playing, { ...playing, time: 300, regionId: 2 })).toBe(true);
+        expect(playheadLeft({ ...stopped, regionId: null }, { ...stopped, regionId: 1 })).toBe(true);
     });
 });
 

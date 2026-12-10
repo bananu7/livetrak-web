@@ -24,7 +24,7 @@ import { inView, songView } from './timelineMath'
 import { tempoCurve } from '../tempo/tempoCurve'
 import { DEFAULT_CHANNEL, SongMix, defaultMix, fitMix, nextSongMix, regionMixes, sameMix } from '../mix/mix'
 import { formatLength, recordedDate } from '../sessions/sessionList'
-import { Bounds, Edge, NoteTarget, dragEdge, edgeLimits, editView, followPlayhead, noteInput } from '../player/playerState'
+import { Bounds, Edge, NoteTarget, PlayheadSpot, dragEdge, edgeLimits, editView, followPlayhead, noteInput, playheadLeft } from '../player/playerState'
 
 // Golden sessions are what the analysis is measured against, so the mark is a claim worth spelling out.
 const GOLDEN_PROMPT = 'Mark this session as golden?\n\n'
@@ -283,6 +283,22 @@ export function Player(props: PlayerProps) {
             setZoomed(false);
     }, [editing, view, displayedProjectTime, regions]);
 
+    // "Add song at playhead" on the timeline bar: the request in flight, and
+    // why the last one couldn't be made
+    const [addingRegion, setAddingRegion] = useState(false);
+    const [addRegionError, setAddRegionError] = useState<string | null>(null);
+    const playheadSpot = useRef<PlayheadSpot>({ time: 0, playing: false, regionId: null });
+
+    // The message is about where the playhead was, so it goes when the
+    // playhead does; and with the button, when the timeline shows a song.
+    useEffect(() => {
+        const was = playheadSpot.current;
+        const now = { time: displayedProjectTime, playing, regionId: playingId };
+        playheadSpot.current = now;
+        if (showSong || playheadLeft(was, now))
+            setAddRegionError(null);
+    }, [displayedProjectTime, playing, playingId, showSong]);
+
     // switch to a song's mix when the playhead enters it; leaving it for a gap
     // or a song without a mix, the mixer stays as it was (the song's mix, with
     // any unsaved changes, becomes the free mix), so it carries over
@@ -467,6 +483,18 @@ export function Player(props: PlayerProps) {
         setZoomed(true);
     };
 
+    const onAddRegion = async () => {
+        setAddingRegion(true);
+        setAddRegionError(null);
+        try {
+            await addRegion();
+        } catch (e) {
+            setAddRegionError(e instanceof Error ? e.message : String(e));
+        } finally {
+            setAddingRegion(false);
+        }
+    };
+
     const addNote = async (body: string, target: NoteTarget) => {
         const created = await createNote(session.id, { body, ...noteInput(target, displayedProjectTime, playingRegion) });
         setSession(s => s && { ...s, notes: [...s.notes, created] });
@@ -574,7 +602,6 @@ export function Player(props: PlayerProps) {
                         songMix={songMix && { regionId: songMix.regionId, modified: !sameMix(songMix.current, songMix.saved) }}
                         onSelectRegion={selectRegion}
                         onSeek={setProjectTime}
-                        onAddRegion={addRegion}
                         onSaveMix={saveSongMix}
                         onRevertMix={() => setSongMix(s => s && { ...s, current: s.saved })}
                         onRemoveMix={removeSongMix}
@@ -596,6 +623,11 @@ export function Player(props: PlayerProps) {
                     </div>
                     {selectedRegion && <span className="timelineSongTimes">{formatProjectTime(selectedRegion.startSeconds)} – {formatProjectTime(selectedRegion.endSeconds)}</span>}
                     <span className="spacer" />
+                    {addRegionError && <span className="timelineError" role="alert">{addRegionError}</span>}
+                    {/* only over the whole session: a song view (editing included) has no gap to put one in */}
+                    {canEdit && !showSong &&
+                        <button className="btn" disabled={addingRegion} onClick={onAddRegion}
+                            title="A new song region in the gap the playhead is in">Add song at playhead</button>}
                     {canEdit && selectedRegion && !editing &&
                         <button className="btn" onClick={() => { setEditingSong(true); setZoomed(true); }}>Edit song</button>}
                 </div>

@@ -29,7 +29,7 @@ function BusChannel(props: Omit<BusChannelProps, 'controller'> & { name: string,
             <Fader setValue={pos => props.onChange({ ...state, volumeDb: faderToDb(pos) })} value={dbToFader(state.volumeDb)} color={props.color} />
             <Meter name={props.name} stereo={props.stereo} />
         </div>
-        <span>{props.name}</span>
+        <span className="channelName" title={props.name}>{props.name}</span>
     </div>);
 }
 

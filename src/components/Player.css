@@ -1,6 +1,7 @@
 .playerPage {
     width: 100%;
-    max-width: 1600px;
+    /* wide enough for 11 channels, FX and master next to the side panel */
+    max-width: 1760px;
     margin: 0 auto;
     padding: 0 max(1.5vw, 16px) 24px;
     box-sizing: border-box;
@@ -12,7 +13,7 @@
 
 /* the header lines up with the player, which is wider than other pages */
 .shell:has(.playerPage) .appHeader .hd {
-    max-width: 1600px;
+    max-width: 1760px;
     padding-left: max(1.5vw, 16px);
     padding-right: max(1.5vw, 16px);
 }
@@ -152,22 +153,28 @@
     align-self: center;
 }
 
-/* Mixer and the side panel */
+/* Mixer and the side panel. The mixer sets the height: 780px, and its
+   scrollbar's on top of that when the channels don't fit across and
+   scrollbars take up room, so it never scrolls up and down as well. */
 .stage {
     display: flex;
     gap: 16px;
-    height: 780px;
 }
 
 .stage .channels {
     flex: 1;
     min-width: 0;
+    /* the channels' 750px and their names under them */
+    height: auto;
+    padding-bottom: 30px;
     overflow-x: auto;
 }
 
 .sidePanel {
     flex: none;
     width: 400px;
+    /* as tall as the mixer, however long its lists are */
+    contain: size;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -283,6 +290,12 @@
     font-size: 14px;
     color: #999;
     white-space: nowrap;
+}
+
+/* why "Add song at playhead" couldn't */
+.timelineBar .timelineError {
+    font-size: 13px;
+    color: #f0c040;
 }
 
 .loadError {
