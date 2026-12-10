@@ -18,8 +18,15 @@ export const adminRoutes: RouteModule = (app, { db }) => {
                 sql<number>`case when jsonb_typeof(j.payload->'sessionId') = 'number' then (j.payload->>'sessionId')::int end`))
             .select([
                 'j.id', 'j.type', 'j.status', 'j.payload', 'j.priority', 'j.attempts', 'j.maxAttempts',
-                'j.runAfter', 'j.lockedBy', 'j.lockedAt', 'j.lastError', 'j.createdAt', 'j.updatedAt', 'j.finishedAt',
+                'j.lockedBy', 'j.lockedAt', 'j.lastError', 'j.createdAt', 'j.updatedAt', 'j.finishedAt',
                 's.id as sessionId', 's.folder as sessionFolder',
+                // run_after = 'infinity' holds a job (claim() never takes it): null here. pg hands an
+                // infinite timestamp over as the number Infinity, which has no ISO form. '-infinity'
+                // just means ready, like any time in the past.
+                sql<Date | string | null>`case
+                    when j.run_after = 'infinity' then null
+                    when j.run_after = '-infinity' then j.created_at
+                    else j.run_after end`.as('runAfter'),
             ]);
 
         const [now, counts, running, queued, finished] = await Promise.all([
@@ -30,8 +37,9 @@ export const adminRoutes: RouteModule = (app, { db }) => {
                 .orderBy('type').orderBy('status')
                 .execute(),
             jobs().where('j.status', '=', 'running').orderBy('j.lockedAt').execute(),
-            // the order claim() in db/jobs.ts takes them in
+            // the order claim() in db/jobs.ts takes them in, then the held ones it never takes
             jobs().where('j.status', '=', 'queued')
+                .orderBy(sql`j.run_after = 'infinity'`)
                 .orderBy('j.priority', 'desc').orderBy('j.runAfter').orderBy('j.id')
                 .limit(QUEUED_LIMIT).execute(),
             jobs().where('j.status', 'in', ['done', 'failed'])
@@ -49,7 +57,7 @@ export const adminRoutes: RouteModule = (app, { db }) => {
             priority: r.priority,
             attempts: r.attempts,
             maxAttempts: r.maxAttempts,
-            runAfter: iso(r.runAfter),
+            runAfter: isoOrNull(r.runAfter),
             lockedBy: r.lockedBy,
             lockedAt: isoOrNull(r.lockedAt),
             lastError: r.lastError,

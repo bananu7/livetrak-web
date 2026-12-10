@@ -223,7 +223,8 @@ export type JobInfo = {
     priority: number,
     attempts: number,
     maxAttempts: number,
-    runAfter: string,
+    // null: held (run_after = 'infinity'), not claimed until someone sets a real time
+    runAfter: string | null,
     lockedBy: string | null,
     // refreshed by the worker's heartbeat while it runs the job
     lockedAt: string | null,
@@ -236,7 +237,7 @@ export type JobsOverview = {
     // server clock, to age lockedAt / runAfter without trusting the browser's
     now: string,
     counts: { type: string, status: JobStatus, count: number }[],
-    // every running job, the queue in claim order (capped), the most recently finished (capped)
+    // every running job, the queue in claim order with held jobs last (capped), the most recently finished (capped)
     running: JobInfo[],
     queued: JobInfo[],
     finished: JobInfo[],

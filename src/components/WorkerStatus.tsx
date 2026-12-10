@@ -145,7 +145,9 @@ export function WorkerStatus() {
                                 <td><Subject job={j} /></td>
                                 <td>{j.priority}</td>
                                 <td><Attempts job={j} /></td>
-                                <td title={time(j.runAfter)}>{seconds(j.runAfter, now) >= 0 ? 'ready' : ago(j.runAfter, now)}</td>
+                                {j.runAfter === null
+                                    ? <td className="held" title="run_after is 'infinity': not claimed until it is set to a real time">held</td>
+                                    : <td title={time(j.runAfter)}>{seconds(j.runAfter, now) >= 0 ? 'ready' : ago(j.runAfter, now)}</td>}
                                 <td><JobError job={j} /></td>
                             </tr>
                         )}
