@@ -40,6 +40,7 @@ const app = createApp({
     songFilesDir: config.songFilesDir,
     coversDir: config.songCoversDir,
     metadata: config.metadataContact === null ? null : createMetadata({ contact: config.metadataContact }),
+    slowRequestMs: config.slowRequestMs,
 });
 
 const server = serve({ fetch: app.fetch, port: config.port }, info => {

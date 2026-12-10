@@ -32,6 +32,8 @@ export type AppDeps = {
     metadata: Metadata | null,
     // where song attachments are stored; default: inside uploadDir (defaultSongFilesDir)
     songFilesDir?: string,
+    // requests at least this slow get a log line (slowLog.ts); 0 = none. Default 500
+    slowRequestMs?: number,
 };
 
 export type AppType = Hono<AppEnv>;
