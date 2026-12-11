@@ -11,6 +11,9 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
+# The CLAP fingerprint (fingerprints.ClapFingerprint) of the identification
+# comparison. Not in the image: the fingerprint that was chosen needs no model.
+clap = ["onnxruntime"]
 
 [build-system]
 requires = ["setuptools>=61"]

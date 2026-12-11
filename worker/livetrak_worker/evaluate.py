@@ -89,8 +89,9 @@ and end error in seconds.
 
 Song identification
 -------------------
-Scored when an identifier is registered (`register_identifier`) and chosen
-with `--identifier`; otherwise "n/a". For each tested session a new identifier
+Scored when an identifier is registered (`register_identifier`; `identify.py`
+has the ones over window fingerprints) and chosen with `--identifier`;
+otherwise "n/a". For each tested session a new identifier
 is built, fitted on every *other* session of the truth (golden or merely
 labelled), and shown the tested session without its regions or songs
 (`BlindSession`): leave one session out, enforced here rather than left to the
@@ -452,7 +453,8 @@ class SongIdentifier(Protocol):
 
 IdentifierFactory = Callable[[], SongIdentifier]
 
-# name -> factory. Empty until Phase 4 registers one; song metrics are "n/a" till then.
+# name -> factory. Empty until `identify.register()` is called (the command line
+# does, when asked for an identifier); song metrics are "n/a" without one.
 IDENTIFIERS: dict[str, IdentifierFactory] = {}
 
 
@@ -1037,7 +1039,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--full", action="store_true",
                     help="run the whole job (peaks, beat map) in memory instead of the segmentation step over"
                          " cached envelopes: slow, same regions")
-    ap.add_argument("--identifier", metavar="NAME", help="score this registered song identifier")
+    ap.add_argument("--identifier", metavar="NAME",
+                    help="score this song identifier (identify.METHODS: chroma-knn, clap-knn, ...)")
     ap.add_argument("--out", type=Path, metavar="FILE", help="results JSON; default: a timestamped file in --results-dir")
     ap.add_argument("--results-dir", type=Path, default=Path("eval-results"))
     ap.add_argument("--compare", nargs=2, type=Path, metavar=("A", "B"),
@@ -1079,6 +1082,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"  {s.folder}")
         return 0
 
+    if args.identifier:
+        # the window identifiers of Phase 4; their windows are cached next to the envelopes
+        from . import identify as window_identifiers
+
+        window_identifiers.register(None if args.no_cache else (args.cache_dir or default_cache_dir()))
     if args.identifier and args.identifier not in IDENTIFIERS:
         raise SystemExit(f"--identifier {args.identifier!r}: none registered by that name"
                          f" (registered: {', '.join(IDENTIFIERS) or 'none yet'})")
@@ -1117,4 +1125,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Run the module as imported by name, not this `__main__` copy of it: the
+    # identifiers register themselves in `livetrak_worker.evaluate.IDENTIFIERS`.
+    from livetrak_worker.evaluate import main as _main
+
+    sys.exit(_main())

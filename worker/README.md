@@ -127,7 +127,7 @@ Without `--truth`, the truth is read from `DATABASE_URL` on each run (still read
 | `--param KEY=VALUE` | override a field of `segment.Params`; repeatable |
 | `--cache-dir DIR`, `--no-cache` | feature cache; default `$XDG_CACHE_HOME/livetrak-worker/features` (`~/.cache/...`) |
 | `--full` | run the whole job in memory (peaks and beat map too, no cache): slow, same regions |
-| `--identifier NAME` | score a registered song identifier |
+| `--identifier NAME` | score a song identifier: `chroma-knn`, `chroma-centroid`, `chroma-ki-knn`, `mfcc-knn`, `clap-knn`, `clap-centroid` |
 | `--out FILE`, `--results-dir DIR` | results JSON; default a timestamped file in `eval-results/` |
 | `--compare A B` | compare two results files and stop |
 
@@ -196,7 +196,191 @@ The module docstring of `evaluate.py` is the precise definition; in short, with 
 
 ### Song identification
 
-Nothing identifies songs yet, so those metrics read "n/a". The interface is in place: an identifier implements `evaluate.SongIdentifier` (`fit(training_sessions, session_root)`, `identify(blind_session, regions) -> [Guess(song_id | None, confidence)]`) and is registered with `evaluate.register_identifier(name, factory)`. The harness enforces leave-one-session-out itself: for each tested session it builds a new identifier, fits it on every other session of the truth, and shows it the tested session without regions or songs (`BlindSession`). It reports top-1 accuracy, the same over songs that occur in the training sessions, and coverage and accuracy per confidence threshold 0.0 … 0.9; once over the predicted bounds of the matched regions, once over the golden bounds (the identifier apart from the segmentation).
+An identifier implements `evaluate.SongIdentifier` (`fit(training_sessions, session_root)`, `identify(blind_session, regions) -> [Guess(song_id | None, confidence)]`) and is registered with `evaluate.register_identifier(name, factory)`. The ones over window fingerprints are in `identify.py` (next section); the command line registers them, and without `--identifier` the song metrics read "n/a". The harness enforces leave-one-session-out itself: for each tested session it builds a new identifier, fits it on every other session of the truth, and shows it the tested session without regions or songs (`BlindSession`). It reports top-1 accuracy, the same over songs that occur in the training sessions, and coverage and accuracy per confidence threshold 0.0 … 0.9; once over the predicted bounds of the matched regions, once over the golden bounds (the identifier apart from the segmentation).
+
+## Song identification: fingerprints, identifiers, grouping
+
+The first slice of song identification: which fingerprint and which voting rule recognise a song from the takes of it that people tagged in earlier sessions, measured by the harness. Nothing here runs in the job yet and nothing is stored; the modules are what the next slice (stored window embeddings, a background `identify-session` job) will call.
+
+| module | |
+|---|---|
+| `windows.py` | A session's audio as fixed-hop windows over the whole session timeline (not per region), one embedding each, cached per session, fingerprint and parameters. |
+| `fingerprints.py` | The fingerprints, and the CLAP model file: where it comes from and how it is verified. |
+| `identify.py` | Nearest-neighbour and centroid voting over the windows; the identifiers registered with the harness. |
+| `grouping.py` | Grouping regions that are takes of the same song without knowing the song. |
+| `identify_report.py` | The comparison: every table below. |
+
+### Window features
+
+Window `i` of a session starts at `i × hop` seconds from the session start and is `window` seconds long (default 10 s every 5 s). What is embedded is one mono mix of some of the tracks, decoded by ffmpeg at the fingerprint's sample rate and streamed hop by hop, so memory is one window per track however long the session:
+
+- `mix="pitched"` (default): every track that is neither a drum track (the names of step 2.1) nor the aux input: guitars, bass, vocals.
+- `mix="all"`: the drums too.
+- The aux input (`aux`, `pc`, `playback`, `click` in the track name) is never in the mix: it is the original recording being played along to, not the band.
+
+A window whose mix is quieter than −50 dB re full scale is skipped (no embedding). In the three golden sessions the mix sits at −60 dB or lower when nobody plays and above −46 dB inside every golden region: no window inside a golden region is skipped, and about a quarter of all windows are.
+
+A region's windows are the ones wholly inside it (`SessionWindows.inside`), so moving a region's bounds needs no audio. `embed_session` keeps a session's windows under the harness's cache directory (`<cache>/<session folder>/windows-<fingerprint>-<hash>.npz`), keyed by the track files (name, size, modification time), the fingerprint and its version, and the window parameters.
+
+### Fingerprints
+
+| name | numbers per window | what it is |
+|---|---|---|
+| `chroma` | 156 | librosa's CQT chroma (93 ms frames at 22.05 kHz). Two parts, each of length 1: the mean chroma (12: which notes sound), and the mean of `chroma[i, t] × chroma[j, t + 0.5 s]` (144: which notes follow which, so chord changes and riffs). No model. |
+| `chroma-ki` | 78 | The same made independent of key: the magnitudes of the Fourier transform along the roll that a transposition is. A transposed take gives the same vector; a different song is told apart less well than by `chroma`. |
+| `mfcc` | 38 | Mean and deviation of MFCCs 1..19: timbre. A reference point: what it gets right, it gets right by sound, not by song. |
+| `clap` | 512 | CLAP audio embeddings: LAION's `larger_clap_music_and_speech` as exported to ONNX by Xenova, run with onnxruntime on the CPU. A window is exactly the model's 10 s input. |
+
+### The CLAP model
+
+The model is not in the repository or the image, and onnxruntime is not a runtime dependency: it is the `clap` extra, locked in `requirements-dev.txt` only (see "Development and tests").
+
+- **Where from**: `https://huggingface.co/Xenova/larger_clap_music_and_speech`, file `onnx/audio_model.onnx`, at the pinned revision `e9fd5ac1dbf3280936a7fc3ec8a020453ff184db`.
+- **Where to**: `$LIVETRAK_MODEL_DIR`, or `~/.cache/livetrak-worker/models`, in `larger_clap_music_and_speech-e9fd5ac1dbf3/audio_model.onnx`. `python -m livetrak_worker.fingerprints --download-clap` fetches it; `--verify-clap` checks the file that is there.
+- **Verified before every load**: 281,749,092 bytes, SHA-256 `3ecc72d27740e2a09ced20cf22fd6244122e5e506008763a0f368b3b4ff6eac8` (`fingerprints.verify_model`). Any other file is refused with `ModelError`; a download that doesn't verify is deleted.
+- **Graph**: input `input_features` (batch, 1, 1001, 64) float32, output `audio_embeds` (batch, 512), not scaled to length 1.
+- **Input features** (`fingerprints.clap_features`) reimplement transformers' `ClapFeatureExtractor` for this model's `preprocessor_config.json` (same revision) in numpy: 48 kHz; power spectrum from a periodic Hann window of 1024 with hop 480, frames centred with reflect padding; 64 mel bands from 50 Hz to 14 kHz on the Slaney scale with Slaney normalisation (that is what `truncation: "rand_trunc"` selects; `"fusion"` would use HTK filters and four stacked mels); `10 × log10(max(x, 1e-10))`, no range clipping. Shorter input is repeated a whole number of times and zero-padded to 10 s (`padding: "repeatpad"`). Longer input is refused: the reference crops it at random, and a fingerprint must not depend on chance.
+- **Validated against the reference** (transformers 5.27.0, in a throwaway environment outside the repo; transformers and torch are not dependencies): on eight windows (four of real audio, two short ones for the padding, noise, near silence) the features differ from `ClapFeatureExtractor`'s by at most 7.6e-6 dB, the mel filters by 0, and the model's embeddings of the two have cosine 1.000000 (0.99999988 at worst). `test_identify.py` checks the same recipe against librosa's mel spectrogram, which needs neither.
+
+### Identifiers
+
+Training windows are those of the other sessions' confirmed, song-tagged, not rejected regions, as the harness hands them over (leave one session out).
+
+- **`knn`**: each window of the region looks up its `k` most similar training windows (cosine) and gives each one's song a vote weighted by the similarity. The region's score for a song is the mean of its windows' votes; its guess is the best song.
+- **`centroid`**: each song is one vector, the mean of its training windows; a window's score for a song is its cosine to that.
+- **Confidence**: the median, over the region's windows, of the window's best cosine to a training window of the guessed song. It measures closeness to something known rather than the winner's lead: a jam's windows all vote for some song. Below `Method.min_confidence` the answer is "unknown" (`Guess(None, confidence)`); the registered identifiers always name a song (threshold 0) so that the harness's own table is complete.
+- **Index**: brute force, one matrix product per region against all training windows (about 1,750 windows of 156 numbers here: well under a millisecond per window). An approximate index (pgvector HNSW, FAISS) is only worth it past a few hundred thousand windows; it would want unit-length vectors and the cosine or inner-product metric, which is what `identify.Index` holds.
+
+Registered with the harness (`identify.METHODS`; `evaluate`'s command line registers them): `chroma-knn`, `chroma-centroid`, `chroma-ki-knn`, `mfcc-knn`, `clap-knn`, `clap-centroid`.
+
+```sh
+.venv/bin/python -m livetrak_worker.evaluate --truth truth.json --session-root ~/livetrak-sessions --identifier chroma-knn
+```
+
+The harness's coverage table steps the confidence by 0.1, which is too coarse for cosines that all lie above 0.9; the thresholds that matter are in the comparison's own tables.
+
+### Running the comparison
+
+```sh
+.venv/bin/python -m livetrak_worker.identify_report --truth truth.json --session-root ~/livetrak-sessions \
+    --out-dir eval-results/phase4a
+.venv/bin/python -m livetrak_worker.identify_report --truth truth.json --session-root ~/livetrak-sessions \
+    --cost clap --session FOLDER --threads 2
+```
+
+The first writes `identify-report.json` (every region's answer) and `identify-report.md` (the tables) for every configuration in `identify_report.CONFIGS` (`--only NAME ...` for some). It reads the truth file and the audio only. The first run embeds every session with every fingerprint (minutes; the `clap` rows need the model); later runs take seconds. `--cost` embeds one session without the cache in a process of its own and prints what it took.
+
+What is asked, leave one session out: every golden region (`known` if its song has a take in the other sessions, `unseen` if not), the rejected regions, and the segmenter's proposals that overlap no golden region (`invented`: mostly jams; those inside a rejected region are left out, since that audio is already asked about).
+
+### Results (three golden sessions, December 2026)
+
+61 confirmed takes of 10 songs; takes per song 20, 9, 8, 6, 5, 5, 5, 1, 1, 1. Five songs have takes in two or more sessions (three of them in all three); five occur in one session only. So 44 of the 61 regions are of a known song when their session is held out, and 17 are unseen. 3 rejected regions, 15 invented proposals.
+
+**Identification.** Golden bounds, known songs. 10 s windows every 5 s and the pitched mix unless said otherwise.
+
+| configuration | fold 1 (21) | fold 2 (17) | fold 3 (6) | top-1 of 44 | top-3 | windows right |
+|---|---|---|---|---|---|---|
+| chroma, knn k=5 | 100% | 100% | 100% | **100%** | 100% | 90% |
+| chroma, knn k=1 | 100% | 100% | 100% | 100% | 100% | 88% |
+| chroma, knn k=15 | 100% | 100% | 100% | 100% | 100% | 88% |
+| chroma, centroid | 100% | 94% | 100% | 98% | 98% | 77% |
+| chroma, knn k=5, with drums | 100% | 100% | 100% | 100% | 100% | 88% |
+| chroma, knn k=5, 20 s / 10 s | 100% | 94% | 100% | 98% | 100% | 93% |
+| chroma, knn k=5, 5 s / 2.5 s | 100% | 100% | 100% | 100% | 100% | 84% |
+| chroma-ki, knn k=5 | 71% | 82% | 100% | 80% | 98% | 53% |
+| mfcc, knn k=5 | 67% | 53% | 67% | 61% | 89% | 42% |
+| mfcc, knn k=5, with drums | 81% | 59% | 67% | 70% | 91% | 45% |
+| clap, knn k=5 | 81% | 94% | 50% | 82% | 98% | 60% |
+| clap, knn k=1 | 90% | 94% | 50% | 86% | 98% | 61% |
+| clap, knn k=15 | 71% | 94% | 50% | 77% | 98% | 60% |
+| clap, centroid | 57% | 71% | 50% | 61% | 91% | 50% |
+| clap, knn k=1, centred | 81% | 88% | 50% | 80% | 98% | 58% |
+| clap, knn k=1, with drums | 90% | 88% | 100% | 91% | 100% | 64% |
+
+"Windows right" is the share of single windows inside those regions whose own label is the region's song. Through the harness (`--identifier chroma-knn`) the same identifier is right for 39 of 39 known songs over the predicted bounds of the matched regions, and the segmentation metrics are those of the baseline.
+
+**Open set**: can the confidence tell a known song from what is not one? The threshold is the one that keeps 95% of the known regions; the other columns are the share of each kind that falls below it (flagged "unknown"). "Held out" chooses the threshold on two folds and applies it to the third.
+
+| configuration | AUC | unseen songs flagged (17) | invented flagged (15) | rejected flagged (3) | held out: known kept | unseen | invented |
+|---|---|---|---|---|---|---|---|
+| chroma, knn k=5 | 0.93 | 82% | 53% | 3 of 3 | 89% | 76% | 53% |
+| chroma, centroid | 0.91 | 82% | 47% | 3 of 3 | 75% | 59% | 67% |
+| chroma, knn k=5, with drums | 0.94 | 76% | 53% | 3 of 3 | 93% | 65% | 67% |
+| chroma, knn k=5, 20 s / 10 s | 0.95 | 88% | 60% | 3 of 3 | 93% | 59% | 60% |
+| chroma, knn k=5, 5 s / 2.5 s | 0.93 | 88% | 67% | 3 of 3 | 91% | 82% | 53% |
+| chroma-ki, knn k=5 | 0.84 | 35% | 33% | 3 of 3 | 82% | 41% | 33% |
+| mfcc, knn k=5 | 0.68 | 0% | 13% | 1 of 3 | 84% | 0% | 20% |
+| clap, knn k=1 | 0.89 | 29% | 60% | 2 of 3 | 91% | 12% | 47% |
+| clap, centroid | 0.92 | 24% | 73% | 3 of 3 | 86% | 0% | 53% |
+| clap, knn k=1, with drums | 0.94 | 0% | 33% | 0 of 3 | 91% | 0% | 27% |
+
+For chroma knn the confidences are, 5th percentile / median / 95th: known 0.985 / 0.992 / 0.995, unseen songs 0.974 / 0.981 / 0.990, invented 0.953 / 0.984 / 0.991, rejected 0.936 / 0.949 / 0.969. The winner's share of the votes separates worse than the closeness (AUC 0.82 against 0.93), and so does the mean in place of the median (unseen flagged 47% against 82%).
+
+So identification names the known songs but only half removes the jam proposals: about half of the invented proposals are as close to a known song as its real takes are. Whether those are jams on a song's chords, or takes that nobody tagged, the numbers cannot say; a person has to listen to them.
+
+**Boundaries.** Pairs of golden regions at most 20 s apart, both songs known when held out: 23 pairs, of which only 3 are two different songs; 20 are the same song played twice (3 of those inside one proposal).
+
+| | chroma knn | clap knn k=1 |
+|---|---|---|
+| different songs: window labels change within 5 s of the gap | 2 of 3 | 1 of 3 |
+| ... within 10 s | 2 of 3 | 1 of 3 |
+| ... and both songs named right | 3 of 3 | 2 of 3 |
+| same song twice: a restart found within 5 s of the gap | 5 of 20 | 3 of 20 |
+| ... within 10 s | 6 of 20 | 5 of 20 |
+
+A song's label cannot change between two takes of the same song, which is what nearly all back-to-back pairs in these sessions are. The restart test looks for the place where the most similar training window jumps from late in its take back to early (`identify.matched_positions`); songs repeat their own sections too much for that to work as it is.
+
+**PC aux.** 9 golden regions have signal on the aux input for a quarter of their length or more; 6 of them are of a known song. They are identified (chroma: 6 of 6) but look *less* like the other takes, not more: 83% of their windows are right against 90% for the other 38, median confidence 0.988 against 0.993; with CLAP 4 of 6 are right against 84% of the others. Six regions is too few to say why.
+
+**Grouping** (takes of a song that nobody has named yet). Every region is compared with every other, and the regions are clustered by average linkage down to a similarity threshold. Two tests: every label hidden at once (61 takes and the 18 regions that are no song; pair precision and recall against the true songs), and one song hidden at a time (each of the five songs with takes in two or more sessions, pooled with what is truly unknown: the invented proposals, the rejected regions and the takes of the five songs that occur in one session only).
+
+At the threshold with the best pair F for each (set similarity, not centred):
+
+| fingerprint | threshold | pair precision | recall | F | ARI | cross-session pairs found | same-session | hidden song: takes in its group | purity of that group | jams joining a song's group (of 18) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| chroma | 0.973 | 84% | 94% | 0.88 | 0.87 | 91% | 96% | 98% | 91% | 3.6 |
+| chroma, with drums | 0.980 | 90% | 89% | 0.89 | 0.88 | 90% | 87% | 95% | 98% | 1.2 |
+| chroma-ki | 0.972 | 71% | 89% | 0.79 | 0.76 | 87% | 91% | 80% | 78% | 6.2 |
+| mfcc | 0.988 | 40% | 32% | 0.36 | 0.29 | 9% | 55% | 57% | 62% | 2.0 |
+| clap | 0.894 | 47% | 48% | 0.47 | 0.42 | 17% | 79% | 73% | 80% | 5.4 |
+| clap, with drums | 0.894 | 70% | 44% | 0.54 | 0.50 | 26% | 62% | 70% | 89% | 1.2 |
+
+How chroma moves with the threshold:
+
+| threshold | pair precision | recall | F | groups | hidden song: takes in its group | purity | groups of jams only (pairs) | jams joining a song's group |
+|---|---|---|---|---|---|---|---|---|
+| 0.957 | 59% | 94% | 0.73 | 12 | 98% | 65% | 2.6 | 8.0 |
+| 0.965 | 69% | 94% | 0.79 | 15 | 98% | 80% | 2.6 | 6.8 |
+| 0.973 | 84% | 94% | 0.88 | 19 | 98% | 91% | 2.8 | 3.6 |
+| 0.981 | 92% | 61% | 0.74 | 30 | 82% | 97% | 1.0 | 0.2 |
+
+- **Which similarity.** `set_similarity` (each window's best match in the other region, both ways) is the one to use: at its best threshold it has the same F as the mean vector (0.88 against 0.87) and keeps one more of the short takes (7 of the 8 takes under 100 s are in their song's group, against 6); false starts and partial takes are otherwise not harder than whole ones (long takes: 100%). Centring (taking the mean window off) helps neither with chroma (F 0.84).
+- **Cross-session takes group as well as same-session ones with chroma, and not with CLAP or MFCC.** The median similarity of two takes of the same song is 0.984 in the same session and 0.982 across sessions, against 0.928 and 0.924 for two different songs. With CLAP, two takes of the same song from different sessions (0.890) are no closer than two *different* songs from the same session (0.888): it hears the day's sound before the song. That is also why its identification suffers.
+- **Jams.** At the chroma threshold, of the 18 regions that are no song, 3 to 4 end up in a song's group and 5 to 6 pair up among themselves (never more than two together); the rest stay alone.
+- **The threshold is fragile.** Chroma cosines are squeezed into 0.9 to 1, so the usable range is about 0.965 to 0.975, and it was chosen on the same regions it is scored on. Above it the groups fall apart quickly.
+
+**Cost**, one 2.3 h session, pitched mix (6 track files), onnxruntime and BLAS held to 2 threads (the pod has 2 CPUs and 3 GiB), on an Apple M2 Pro; ffmpeg's decoding included:
+
+| fingerprint | wall seconds per session hour | CPU seconds per session hour | peak memory | embeddings, float32, per session hour |
+|---|---|---|---|---|
+| chroma | 23 | 51 | 300 MB | 0.32 MB |
+| mfcc | 9 | 38 | 236 MB | 0.08 MB |
+| clap | 130 | 265 | 692 MB | 1.05 MB |
+
+CLAP would fit the pod (a 2.5 h session in about five and a half minutes, 0.7 GiB); it is not left out for its cost. The model file is 282 MB and onnxruntime adds 75 MB to a linux/amd64 install.
+
+### What to carry into the next slice
+
+- **Fingerprint**: `chroma`, pitched mix, 10 s windows every 5 s. It names every known song in every fold, its windows are right 90% of the time on their own, it groups takes across sessions, and it needs no model. The drums add nothing to identification (88% of windows against 90%) and three more files to decode. 5 s and 20 s windows are within the noise of 10 s at region level; 10 s keeps window labels both local and mostly right.
+- **Rule**: `knn`, k = 5 (k hardly matters; one centroid per song is worse at window level, 77%, and its threshold doesn't carry over to a held-out session). Confidence: the median best cosine. As an unknown threshold, 0.984 kept 95% of the known regions here (89% when chosen on the other sessions).
+- **CLAP** is not carried: it is 9 to 18 points behind on known songs, flags few of the unseen songs (0 to 29%), and does not group across sessions. onnxruntime therefore stays out of the image.
+- **Jam removal**: not by this alone. Use the confidence to order the review queue rather than to delete proposals.
+- **Boundaries**: labels can cut two different songs apart (2 of 3 here) but not two takes of the same song, which is the common case. That needs something that follows the position in the song (alignment against a training take), not just its name.
+- **Grouping**: set similarity over chroma windows, average linkage, threshold near 0.97, to be re-measured.
+
+### How thin this is
+
+Three sessions by one band in one room. Ten songs, five of which can be tested at all, and one song is a third of all takes. The third fold has 6 known regions. Every "100%" is 44 regions; one miss would be 98%. The open-set and grouping thresholds are chosen on the data they are scored on (the held-out columns show how much that flatters), on 15 invented proposals and 3 rejected regions. Every take matched in plain chroma, so no song here seems to be played in two keys, and nothing tests what chroma is weak at: a transposed take (that needs `chroma-ki`, which is otherwise worse) and two songs on the same chord progression. More golden sessions change this in two ways: more songs become "known" (each song needs a tagged take in one earlier session), and the thresholds can be chosen on sessions other than the ones they are tested on. Run `identify_report` again when they arrive.
 
 ## Environment
 
@@ -228,9 +412,11 @@ The worker targets Python 3.12. Dependencies are pinned with hashes in `requirem
 ```sh
 uv pip compile pyproject.toml --index-url https://pypi.org/simple --exclude-newer 2026-11-26T00:00:00Z \
     --python-version 3.12 --generate-hashes --no-header -o requirements.txt
-uv pip compile pyproject.toml --extra test --index-url https://pypi.org/simple --exclude-newer 2026-11-26T00:00:00Z \
+uv pip compile pyproject.toml --extra test --extra clap --index-url https://pypi.org/simple --exclude-newer 2026-11-26T00:00:00Z \
     --python-version 3.12 --generate-hashes --no-header -o requirements-dev.txt
 ```
+
+The `clap` extra is onnxruntime, for the CLAP fingerprint of the identification comparison. It is in the development lock only: the image installs `requirements.txt`, which doesn't have it.
 
 To set up and run the tests:
 
@@ -248,9 +434,10 @@ The tests need ffmpeg but no database; the pipeline tests use an in-memory `Fake
 - `test_pipeline.py`: a synthetic three-track session, encoded to m4a, through the whole job, including re-runs alongside manual, confirmed and rejected regions, and the beat map giving each song (and each half of a split) its tempo.
 - `test_main.py`: job outcome → complete, fail or release.
 - `test_evaluate.py`: the evaluation harness: every metric count on hand-built regions, the truth file round trip, the database loader issuing only SELECTs (against a fake connection), the recording store, feature cache hits and invalidation, whole runs, the command line and the comparison by region source on synthetic envelopes, and one run on the encoded session of `test_pipeline.py` (segmentation step and whole job giving the same regions).
+- `test_identify.py`: window features, fingerprints, identifiers and grouping on synthetic audio (chord loops written to wav files): the mix leaving out the aux input, silent windows skipped, the window cache, two loops told apart, a noisy take matched, a transposed take matched by the key-invariant chroma, "unknown" below the threshold, window labels changing where the song does, the identifiers through the harness and its command line, clustering and its scores, the comparison report end to end. For CLAP: the input features against librosa's mel spectrogram, the padding, and the model file's size and hash check refusing a wrong file. Nothing needs the model or the network; the one test that runs the model is skipped when the file is absent.
 - `test_tune.py`: the parameter search on synthetic envelopes: grid and random candidates, a missed song ruling a candidate out, ties keeping the baseline, leave-one-session-out choosing per fold and showing a choice that fails on the session left out, and the command line.
 
 ## Not done yet (extension points)
 
-- **Embeddings and song identification** (CLAP or OpenL3, into `embeddings`, then matching against confirmed regions' `song_id`). Like the beat map, embed windows across the session rather than per region, so a region's song guess is also a read. Register new job types in `jobs.HANDLERS`.
+- **Storing window embeddings and identifying in the job.** The fingerprints and identifiers exist and are measured ("Song identification" above); nothing stores them yet. Next: chroma windows into `embeddings` per session time window (not per region, so a region's song guess is a read, like its tempo), and a background `identify-session` job that stores suggestions. Register new job types in `jobs.HANDLERS`.
 - **Tagging review queue.** It belongs in the backend and player; it only needs `regions.confidence`, which this worker already writes.
