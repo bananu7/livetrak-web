@@ -18,6 +18,7 @@ import { TrackMeta, isStereoTrackFile } from '../tracks/trackList'
 import { Peaks, peaksDuration, sessionDuration } from '../peaks/peaks'
 import { loadPeaks } from '../peaks/loadPeaks'
 import { SessionBrowser } from './SessionBrowser.tsx'
+import { SessionAnalysis } from './SessionAnalysis'
 import { SongBar } from './SongBar.tsx'
 import { formatBpm, isUnreviewed, newRegionBounds, regionAt, regionLabel, upsertRegion, withoutRegion } from '../regions/regions'
 import { withNamed } from '../suggestions/suggestions'
@@ -634,6 +635,7 @@ export function Player(props: PlayerProps) {
                 {session.goldenAt !== null && !isAdmin &&
                     <span className="goldenMark" title="Checked by hand from end to end: every song labelled, with the right bounds">Golden</span>}
                 <span className="spacer" />
+                {isAdmin && <SessionAnalysis sessionId={session.id} />}
                 {isAdmin &&
                     <button className={session.goldenAt !== null ? 'btn golden' : 'btn'} aria-pressed={session.goldenAt !== null}
                         disabled={goldenBusy} onClick={toggleGolden}

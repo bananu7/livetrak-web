@@ -558,6 +558,46 @@ regions that sound like each other but like no known song. The worker only
 writes `session_fingerprints` and `region_suggestions`; it never changes a
 region. The details and the measurements are in `worker/README.md`.
 
+### Worker controls
+
+The worker page (`#/admin/jobs`, "Worker" in the header) and the player's
+analysis menu drive the queue with these, all **admin** only. They write to
+the `jobs` table and nothing else, and nothing calls them but an admin's
+click: no job is queued, released, held or deleted at startup or in a
+migration. A **held** job has `run_after = 'infinity'`, which `claim()` never
+reaches; releasing sets `run_after = now()`. A running job is never touched
+(409): it is the worker's until it finishes, fails or its lock times out.
+
+| Method | Path | Body | |
+|---|---|---|---|
+| GET | `/api/admin/jobs` | | Counts by type and status (`held` among the queued), `oldestReadyAt`, the running / queued / recently finished jobs, `versions` (below), `sessions`: every session's state, and `plans`: what each bulk run would do now |
+| GET | `/api/admin/sessions/:id/worker` | | `{ now, versions, session }`: one session's entry of the above |
+| POST | `/api/admin/sessions/:id/jobs` | `{ type: "analyze-session" \| "identify-session", force?, withoutDrums? }` | `{ result, jobId }`. `queued` (priority 20: first in line); `released`: the session had a held or waiting job of that type, which is made ready and raised to priority 20 instead; `already queued`; `running`; `no drums` (unless `withoutDrums`); `already analysed` / `already identified` (unless `force`) |
+| POST | `/api/admin/jobs/bulk` | `{ action: "release", type?, limit? }` | `{ released }`: held jobs made ready: all, one type, or the first `limit` by priority then id |
+| | | `{ action: "hold", type? }` | `{ held }`: queued jobs that aren't held yet become held |
+| | | `{ action: "analyze", scope: "unanalysed" \| "outdated" \| "all", withoutDrums? }` | `{ queue, release, alreadyQueued, running, noDrums, noRegions, done }`: per session, a new job at priority 0 (newest folder first), or its held job released |
+| | | `{ action: "identify", scope: "missing" \| "all" }` | the same counts; sessions without a region are `noRegions` |
+| POST | `/api/admin/jobs/:id/release`, `/hold`, `/retry` | | `{ id, result }`. `retry`: a failed job is queued again, `attempts` back at 0; 409 if a newer job with its dedupe key is queued or running |
+| DELETE | `/api/admin/jobs/:id` | | Deletes a queued (or held) job |
+
+A session's state: `drumTracks`, `analysis` (`version`, `at`, `current`),
+`beats` (`version`, `current`), `fingerprints` (`at`), `regions`
+(`confirmed`: takes; `open`: no confirmed song, not rejected; `suggested`:
+open, with a known song suggested) and `jobs`: per job type the running job,
+else the queued one (`queued`, `held`, or `waiting` for a retry), else the
+last one if it `failed`. `current` compares with `WORKER_VERSIONS` in
+`src/analysis/control.ts`, which repeats `RUN_VERSION` and `BEATS_VERSION` of
+`worker/livetrak_worker/jobs.py`; a test reads that file and fails when they
+differ. (The highest version stored would not do: right after the worker's
+version goes up, nothing is stored at the new one.) All of it is three queries
+whatever the number of sessions: 25 ms for 200 sessions on PGlite.
+
+What a run changes is the worker's business (`worker/README.md`): analysing
+again replaces the automatic regions nobody has touched, the beat map and the
+peaks, and keeps every region a person confirmed, named, drew, rejected or
+attached a mix or note to; identifying writes fingerprints and suggestions,
+never a region.
+
 Each region in `GET /api/sessions/:id` has `suggestion`, read from what is
 stored (two queries per session, whatever the number of regions): null for a
 confirmed take, and for a region the worker hasn't looked at yet. Otherwise:

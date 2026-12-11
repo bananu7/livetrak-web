@@ -1,6 +1,11 @@
+/* wider than the other pages: the sessions table has a lot to say per row */
+.shellMain:has(.workerStatus) {
+    max-width: 1400px;
+}
+
 .workerStatus {
     min-width: 600px;
-    max-width: 1100px;
+    box-sizing: border-box;
     padding: 30px 50px;
     text-align: left;
 
@@ -64,4 +69,298 @@
     overflow: auto;
     font-size: 0.85em;
     white-space: pre-wrap;
+}
+
+.workerStatus h3 {
+    margin: 28px 0 8px;
+}
+
+/* the queue at a glance */
+.workerStatus .tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 14px 0 8px;
+}
+
+.workerStatus .tile {
+    min-width: 96px;
+    padding: 8px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.18);
+    font-size: 0.9em;
+}
+
+.workerStatus .tile b {
+    display: block;
+    font-size: 1.7em;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.workerStatus .tile.zero {
+    opacity: 0.45;
+}
+
+.workerStatus .alive {
+    margin: 6px 0 16px;
+}
+
+.workerStatus .alive.ok { color: #8fd694; }
+.workerStatus .alive.warn { color: #ff8a8a; font-weight: 600; }
+.workerStatus .alive.unknown { opacity: 0.7; }
+
+/* buttons */
+.workerStatus .wbtn {
+    height: 26px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 0.9em;
+    color: rgba(255, 255, 255, 0.9);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.workerStatus .wbtn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.workerStatus .wbtn.primary {
+    background: #1A67AB;
+    border-color: transparent;
+    color: #fff;
+}
+
+.workerStatus .wbtn.primary:hover:not(:disabled) {
+    background: #2378c4;
+}
+
+.workerStatus .wbtn.danger {
+    color: #f0a0a0;
+    border-color: rgba(208, 85, 85, 0.5);
+}
+
+.workerStatus .wbtn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.workerStatus .bulk {
+    padding: 4px 14px 2px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.18);
+}
+
+.workerStatus .bulkRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.workerStatus .bulkLabel {
+    width: 110px;
+    font-weight: 600;
+    opacity: 0.7;
+}
+
+.workerStatus .bulk select,
+.workerStatus .bulk input[type=number] {
+    height: 26px;
+    box-sizing: border-box;
+    font: inherit;
+    font-size: 0.9em;
+    color: inherit;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 5px;
+}
+
+.workerStatus .firstN {
+    display: inline-flex;
+    gap: 4px;
+}
+
+.workerStatus .firstN input {
+    width: 58px;
+    padding: 0 4px;
+}
+
+.workerStatus .check {
+    font-size: 0.9em;
+    opacity: 0.85;
+}
+
+.workerStatus .note {
+    margin: 9px 0;
+    font-size: 0.9em;
+    opacity: 0.8;
+}
+
+.workerStatus .said {
+    color: #8fd694;
+    font-size: 0.9em;
+}
+
+.workerStatus .said.failed {
+    color: #ff8a8a;
+}
+
+/* the sessions table */
+.workerStatus .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 8px;
+}
+
+.workerStatus .chip {
+    padding: 2px 10px;
+    font: inherit;
+    font-size: 0.85em;
+    color: inherit;
+    background: none;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 12px;
+    cursor: pointer;
+    opacity: 0.75;
+}
+
+.workerStatus .chip.on {
+    background: rgba(255, 255, 255, 0.16);
+    opacity: 1;
+}
+
+.workerStatus .sessionTitle {
+    opacity: 0.7;
+}
+
+/* the buttons of a row: side by side while there is room, else one under the other */
+.workerStatus td.actions {
+    text-align: right;
+}
+
+.workerStatus td.actions .wbtn {
+    margin: 0 0 3px 6px;
+}
+
+/* job type */
+.workerStatus td:nth-child(2) {
+    white-space: nowrap;
+}
+
+.workerStatus td.actions .said {
+    display: block;
+    white-space: normal;
+}
+
+.workerStatus .state {
+    display: inline-block;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+.workerStatus .state.done { color: #8fd694; }
+.workerStatus .state.queued { color: #ffcf7a; }
+.workerStatus .state.running { color: #7ab8ff; }
+.workerStatus .state.held { color: #e0b85a; }
+.workerStatus .state.failed { color: #ff8a8a; }
+.workerStatus .state.old { color: #d8b4f0; }
+.workerStatus .state.none { opacity: 0.55; }
+
+/* "are you sure": says how many sessions and what the run does */
+.confirmBackdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.confirmDialog {
+    width: 100%;
+    max-width: 620px;
+    max-height: 100%;
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 22px 26px;
+    text-align: left;
+    background: #12263a;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 8px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+}
+
+.confirmDialog h3 {
+    margin: 0 0 12px;
+    font-size: 1.2em;
+}
+
+.confirmDialog p {
+    margin: 0 0 10px;
+    font-size: 0.92em;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.confirmDialog p.lead {
+    font-size: 1em;
+    color: #fff;
+}
+
+.confirmButtons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.confirmDialog .wbtn {
+    height: 32px;
+    padding: 0 14px;
+    font: inherit;
+    color: rgba(255, 255, 255, 0.9);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.confirmDialog .wbtn.primary {
+    background: #1A67AB;
+    border-color: transparent;
+    color: #fff;
+}
+
+/* long lists scroll inside the page, under their header */
+.workerStatus .scrollBox {
+    max-height: 560px;
+    overflow: auto;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.workerStatus .scrollBox thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    opacity: 1;
+    color: rgba(255, 255, 255, 0.7);
+    background: #0E395E;
+}
+
+.workerStatus td.regions {
+    white-space: nowrap;
 }

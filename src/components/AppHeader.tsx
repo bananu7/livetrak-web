@@ -45,11 +45,11 @@ export function AppHeader({ me, page, onSignOut }: AppHeaderProps) {
                             <span className="lbl">Upload session</span>
                         </a>}
                     {hasRole(me, 'admin') &&
-                        <a className="btn" href="#/admin/jobs" title="Analysis worker status" {...current(page === 'jobs')}>
+                        <a className="btn" href="#/admin/jobs" title="The analysis worker: its queue, every session's state, and the controls" {...current(page === 'jobs')}>
                             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                 <path d="M1.5 8h3l2-5 3 10 2-5h3" />
                             </svg>
-                            <span className="lbl">Worker status</span>
+                            <span className="lbl">Worker</span>
                         </a>}
                     <div className="user">
                         <span className="avatar" aria-hidden="true">{me.name.slice(0, 1).toUpperCase()}</span>

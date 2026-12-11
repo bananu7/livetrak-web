@@ -3,7 +3,7 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    AcceptSuggestionInput, JobsOverview, MetadataSearch, MixInput, MixSource, MixSourceData, NameGroupInput, NameGroupResult, NoteInput, RegionGroup, RegionInput, RegionPatch, RegionTempo, RejectedRegion, SessionDetail, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
+    AcceptSuggestionInput, BulkRequest, BulkResponse, JobAction, JobActionResponse, JobsOverview, SessionJobRequest, SessionJobResponse, SessionWorkerDetail, MetadataSearch, MixInput, MixSource, MixSourceData, NameGroupInput, NameGroupResult, NoteInput, RegionGroup, RegionInput, RegionPatch, RegionTempo, RejectedRegion, SessionDetail, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
     Song, SongAttachment, SongAttachmentPatch, SongDetail, SongInput, SongWithCoverSource, SuggestedRegions, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
@@ -425,6 +425,27 @@ export function abortUpload(id: number): Promise<void> {
 // the analysis job queue, for the worker debug page
 export function getJobs(): Promise<JobsOverview> {
     return request('/api/admin/jobs');
+}
+
+// One session's analysis state, for the player (admins).
+export function getSessionWorker(sessionId: number): Promise<SessionWorkerDetail> {
+    return request(`/api/admin/sessions/${sessionId}/worker`, { timeoutMs: SAVE_TIMEOUT_MS });
+}
+
+// The worker's controls (admins). Each answers with what was done; read the
+// overview again afterwards rather than working the new state out.
+export function queueSessionJob(sessionId: number, body: SessionJobRequest): Promise<SessionJobResponse> {
+    return request(`/api/admin/sessions/${sessionId}/jobs`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function bulkJobs(body: BulkRequest): Promise<BulkResponse> {
+    return request('/api/admin/jobs/bulk', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function actOnJob(jobId: number, action: JobAction): Promise<JobActionResponse> {
+    return action === 'cancel'
+        ? request(`/api/admin/jobs/${jobId}`, { method: 'DELETE' })
+        : request(`/api/admin/jobs/${jobId}/${action}`, { method: 'POST', body: '{}' });
 }
 
 // URL of a file in the session folder (audio, peaks); usable as <audio src>.
