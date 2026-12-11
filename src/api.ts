@@ -326,12 +326,13 @@ export function listSuggestions(page: { limit?: number, offset?: number } = {}):
     if (page.offset)
         query.set('offset', String(page.offset));
     const q = query.toString();
-    return request(q === '' ? '/api/suggestions' : `/api/suggestions?${q}`);
+    // (a timeout, like the other lists a page shows "Loading…" for: it ends in an error with Retry)
+    return request(q === '' ? '/api/suggestions' : `/api/suggestions?${q}`, { timeoutMs: SAVE_TIMEOUT_MS });
 }
 
 // the groups of unnamed regions that sound like takes of one song, largest first
 export function listRegionGroups(): Promise<RegionGroup[]> {
-    return request('/api/region-groups');
+    return request('/api/region-groups', { timeoutMs: SAVE_TIMEOUT_MS });
 }
 
 // Names a group: labels its takes (or only `regionIds`) with an existing song

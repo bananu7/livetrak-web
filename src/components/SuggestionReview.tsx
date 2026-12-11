@@ -247,7 +247,7 @@ export function SuggestionReview() {
                         : <ul className="groupTakes">
                             {g.takes.map(t =>
                                 <li key={t.regionId}>
-                                    <span>
+                                    <span className="takeInfo">
                                         <span className="takeDay">{takeDay(t)}</span>
                                         <span className="takeSession" title={t.sessionFolder}>{t.recordedAt !== null ? sessionName(t) : ''}</span>
                                         <span className="takeTimes">{formatRange(t.startSeconds, t.endSeconds)}</span>

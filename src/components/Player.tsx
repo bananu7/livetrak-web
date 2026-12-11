@@ -293,6 +293,12 @@ export function Player(props: PlayerProps) {
     const [addingRegion, setAddingRegion] = useState(false);
     const [addRegionError, setAddRegionError] = useState<string | null>(null);
     const playheadSpot = useRef<PlayheadSpot>({ time: 0, playing: false, regionId: null });
+    // a region the page had turned out to be gone from the server; said until another one is picked
+    const [goneNotice, setGoneNotice] = useState<string | null>(null);
+    useEffect(() => {
+        if (selectedRegionId !== null)
+            setGoneNotice(null);
+    }, [selectedRegionId]);
 
     // The message is about where the playhead was, so it goes when the
     // playhead does; and with the button, when the timeline shows a song.
@@ -357,7 +363,7 @@ export function Player(props: PlayerProps) {
         setSession(s => s && withoutRegion(s, id));
         if (id === selectedRegionId)
             selectRegionId(null);
-        setAddRegionError('That region is gone: it was marked not a song, or deleted, meanwhile.');
+        setGoneNotice('That region is gone: it was marked not a song, or deleted, meanwhile.');
         if (canEdit)
             listRejectedRegions(props.sessionId).then(setRejected, e => console.error('Failed to load rejected regions', e));
         return undefined;
@@ -704,7 +710,7 @@ export function Player(props: PlayerProps) {
                     </div>
                     {selectedRegion && <span className="timelineSongTimes">{formatProjectTime(selectedRegion.startSeconds)} – {formatProjectTime(selectedRegion.endSeconds)}</span>}
                     <span className="spacer" />
-                    {addRegionError && <span className="timelineError" role="alert">{addRegionError}</span>}
+                    {(addRegionError ?? goneNotice) && <span className="timelineError" role="alert">{addRegionError ?? goneNotice}</span>}
                     {/* only over the whole session: a song view (editing included) has no gap to put one in */}
                     {canEdit && !showSong &&
                         <button className="btn" disabled={addingRegion} onClick={onAddRegion}

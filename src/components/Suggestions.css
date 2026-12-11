@@ -53,7 +53,7 @@
 }
 
 .groupTakes li > label,
-.groupTakes li > span {
+.groupTakes .takeInfo {
     display: grid;
     grid-template-columns: 6.5em minmax(0, 1fr) 8em 4em;
     align-items: baseline;
