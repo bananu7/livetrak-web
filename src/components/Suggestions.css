@@ -1,0 +1,354 @@
+/* Song suggestions: the evidence line, the "Name this song…" form (both also
+   in the player's song bar) and the review page. */
+
+.evidence {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 13px;
+}
+
+/* a reason to doubt that the region is a take: loud, before the numbers */
+.evidence .evidenceWarning {
+    padding: 1px 7px;
+    font-weight: 600;
+    color: #1b1300;
+    background: #f0c040;
+    border-radius: 3px;
+    white-space: nowrap;
+}
+
+.evidence .evidenceDetails {
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.staleNote {
+    font-size: 13px;
+    color: #f0c040;
+    white-space: nowrap;
+}
+
+/* "Name this song…": the group's takes with a tick each, and the title */
+.nameGroupForm {
+    flex-basis: 100%;
+    min-width: 0;
+    text-align: left;
+}
+
+.groupTakes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.groupTakes li {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.groupTakes li > label,
+.groupTakes .takeInfo {
+    display: grid;
+    grid-template-columns: 6.5em minmax(0, 1fr) 8em 4em;
+    align-items: baseline;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+}
+
+.groupTakes li > label {
+    grid-template-columns: auto 6.5em minmax(0, 1fr) 8em 4em;
+    cursor: pointer;
+}
+
+.groupTakes input[type='checkbox'] {
+    margin: 0;
+    align-self: center;
+}
+
+.groupTakes .takeSession {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.groupTakes .takeTimes,
+.groupTakes .takeLength {
+    white-space: nowrap;
+}
+
+.groupTakes .takeLength {
+    text-align: right;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+/* the link's place is kept in a row without one ("this take") */
+.groupTakes .takeOpen {
+    flex: none;
+    width: 2.8em;
+    text-align: right;
+}
+
+.groupTakes a,
+.groupLinks a {
+    color: #76a4cd;
+    white-space: nowrap;
+}
+
+.nameGroupRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.nameGroupRow .nameGroupTitle {
+    flex: 1 1 220px;
+    max-width: 420px;
+    min-width: 0;
+    height: 34px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 15px;
+    color: rgba(255, 255, 255, 0.87);
+    background: #1a1a1a;
+    border: 1px solid #555;
+    border-radius: 6px;
+    box-sizing: border-box;
+}
+
+.nameGroupRow .nameGroupTitle:focus {
+    outline: 2px solid #76a4cd;
+    outline-offset: -1px;
+}
+
+.nameGroupError {
+    margin-top: 6px;
+    font-size: 13px;
+    color: #f0c040;
+}
+
+/* The review page */
+.reviewPage {
+    min-width: 600px;
+    padding: 30px 50px;
+    text-align: left;
+    background-color: #0E395E;
+    box-shadow: 0px 0px 10px 10px rgba(0, 0, 0, 0.3);
+    border-radius: 3px;
+}
+
+.reviewPage h2 {
+    margin-top: 0;
+}
+
+.reviewPage h3 {
+    margin: 28px 0 6px;
+}
+
+.reviewPage h3 .count {
+    margin-left: 8px;
+    font-weight: 400;
+    opacity: 0.7;
+}
+
+.reviewPage .reviewIntro {
+    max-width: 760px;
+    margin: 0 0 12px;
+    font-size: 0.9em;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.reviewPage a {
+    color: #76a4cd;
+}
+
+.reviewPage .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 11px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.87);
+    background: #1a1a1a;
+    border: 1px solid #555;
+    border-radius: 6px;
+    box-sizing: border-box;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.reviewPage .btn:hover:not(:disabled) {
+    border-color: #76a4cd;
+}
+
+.reviewPage .btn.primary {
+    color: #fff;
+    background: #1A67AB;
+    border-color: transparent;
+}
+
+.reviewPage .btn.primary:hover:not(:disabled) {
+    background: #2378c4;
+}
+
+.reviewPage .btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.reviewPage .btn[aria-pressed='true'] {
+    border-color: #76a4cd;
+    background: #16263a;
+}
+
+.suggestionRows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.suggestionRow {
+    display: grid;
+    /* the actions' column is as wide as its four buttons, so the rows line up whatever each has */
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 230px) 336px;
+    align-items: center;
+    gap: 6px 20px;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.suggestionRow .what {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    min-width: 0;
+}
+
+.suggestionRow .soundsLike {
+    flex-basis: 100%;
+    font-size: 1.05em;
+    overflow-wrap: anywhere;
+}
+
+.suggestionRow .soundsLike a {
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.92);
+}
+
+.suggestionRow .where {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.suggestionRow .where a {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.suggestionRow .where .takeTimes {
+    color: rgba(255, 255, 255, 0.7);
+    white-space: nowrap;
+}
+
+.suggestionRow .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.suggestionRow.done .what,
+.suggestionRow.done .where {
+    opacity: 0.45;
+}
+
+.suggestionRow .outcome {
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.suggestionRow .outcome.changed {
+    max-width: 320px;
+    color: #f0c040;
+    text-align: right;
+}
+
+.suggestionRow .rowError,
+.takePreview .rowError {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    color: #f0c040;
+}
+
+.takePreview {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.takePreview audio {
+    flex: 1 1 320px;
+    max-width: 520px;
+    height: 34px;
+}
+
+.reviewPage .moreRow {
+    margin: 12px 0 0;
+}
+
+.reviewPage .groupNote {
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    font-size: 14px;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+}
+
+.groupCard {
+    margin: 0 0 14px;
+    padding: 12px 16px 10px;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+}
+
+.groupCard header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 30px;
+    margin-bottom: 6px;
+}
+
+.groupCard .groupTakes li:last-child {
+    border-bottom: 0;
+}
+
+.reviewPage .loadError .btn {
+    margin-left: 8px;
+}

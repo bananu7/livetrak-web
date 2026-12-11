@@ -3,6 +3,7 @@ import type { MixSource, RejectedRegion, SessionMix, SessionNote, SessionRegion 
 import { formatProjectTime } from '../zoom/formatProjectTime';
 import { isUnreviewed, regionLabel } from '../regions/regions';
 import { takeTypeHint, takeTypeLabel } from '../songs/songs';
+import { listTitle, suggestionMarker } from '../suggestions/suggestions';
 import { NoteTarget, notesList, shortDate } from '../player/playerState';
 import { CopiedMix, copiedMixLines } from '../mix/copy';
 import { MixSourcePicker } from './MixSourcePicker';
@@ -90,6 +91,9 @@ type TabProps = SessionBrowserProps & { busy: boolean, run: (action: () => Promi
 
 function SongsTab(props: TabProps) {
     const unreviewed = props.regions.filter(isUnreviewed).length;
+    // regions the analysis has something to say about: "sounds like X", or "repeats"
+    const suggested = props.regions.filter(r => suggestionMarker(r) !== null).length;
+    const marker = suggestionMarker;
     return (
         <>
             <div className="list">
@@ -101,12 +105,14 @@ function SongsTab(props: TabProps) {
                     </p>}
                 {props.regions.map(r =>
                     <div key={r.id} className={r.id === props.selectedRegionId ? 'row selected' : 'row'}
-                        onClick={() => props.onSelectRegion(r)} title={regionLabel(r)}>
+                        onClick={() => props.onSelectRegion(r)} title={listTitle(r)}>
                         <span className="time">{formatProjectTime(r.startSeconds)}</span>
                         <span className={r.songTitle === null || isUnreviewed(r) ? 'title muted' : 'title'}>
-                            {regionLabel(r)}{r.songTitle !== null && isUnreviewed(r) ? '?' : ''}
+                            {listTitle(r)}{r.songTitle !== null && isUnreviewed(r) ? '?' : ''}
                         </span>
                         <span className="meta">
+                            {marker(r) &&
+                                <span className={`suggestionMark ${marker(r)!.kind}`} title={marker(r)!.hint}>{marker(r)!.label}</span>}
                             {takeTypeLabel(r.takeType) &&
                                 <span className="takeType" title={takeTypeHint(r.takeType) ?? undefined}>{takeTypeLabel(r.takeType)}</span>}
                             {isUnreviewed(r) && <span className="unreviewedDot" title="Not reviewed" />}
@@ -118,7 +124,7 @@ function SongsTab(props: TabProps) {
             </div>
             {unreviewed > 0 &&
                 <div className="foot">
-                    <span>{unreviewed} not reviewed</span>
+                    <span>{unreviewed} not reviewed{suggested > 0 && `, ${suggested} with a suggestion`}</span>
                 </div>}
             {props.canEdit && props.rejected.length > 0 &&
                 <details className="rejected">

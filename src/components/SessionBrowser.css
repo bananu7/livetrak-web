@@ -479,3 +479,22 @@
     background: none;
     border: 0;
 }
+
+/* What the analysis suggests for a region nobody labelled: "?" sounds like a
+   known song, "×3" one of three unnamed takes that sound alike. In the colour
+   of the "not reviewed" dot: neither is a fact yet. */
+.sessionBrowser .suggestionMark {
+    min-width: 1.1em;
+    padding: 0 4px;
+    border: 1px solid rgba(240, 192, 64, 0.6);
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-align: center;
+    color: #f0c040;
+}
+
+.sessionBrowser .suggestionMark.repeats {
+    border-style: dashed;
+}

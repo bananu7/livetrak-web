@@ -1,14 +1,20 @@
 import { FormEvent, useEffect, useState } from 'react';
-import type { SessionRegion, Song } from '../../backend/src/api/types';
-import { ApiError, createRegion, deleteRegion, patchRegion, rejectRegion } from '../api';
+import type { GroupTake, NameGroupResult, SessionRegion, Song } from '../../backend/src/api/types';
+import { ApiError, acceptSuggestion, createRegion, deleteRegion, patchRegion, rejectRegion } from '../api';
 import { formatProjectTime } from '../zoom/formatProjectTime';
 import { labelRegion } from '../regions/labelRegion';
 import { canSplit, deletePrompt, findSong, isUnreviewed, nextRegion, regionLabel, rejectPrompt } from '../regions/regions';
+import { acceptOutcome, pickerSongs, repeatsSentence, scoreHint, shownSuggestion, STALE_HINT, takeLinkText } from '../suggestions/suggestions';
+import { sessionHref } from '../songs/songs';
 import type { Bounds } from '../player/playerState';
+import { NameGroupForm } from './NameGroupForm';
+import { Evidence } from './SuggestionEvidence';
 import './SongBar.css';
 
 export type SongBarProps = {
     sessionId: number,
+    // this session, as the takes of a group are listed (GroupTake)
+    session: Pick<GroupTake, 'sessionFolder' | 'sessionTitle' | 'recordedAt'>,
     region: SessionRegion,
     regions: SessionRegion[],
     // all songs, for the title field's suggestions
@@ -31,11 +37,22 @@ export type SongBarProps = {
     // marked "not a song": hidden, but kept on the server
     onRegionRejected: (region: SessionRegion) => void,
     onSongCreated: (song: Song) => void,
+    // a group of unnamed takes was named: some of this session's regions carry the song now
+    onGroupNamed: (result: NameGroupResult) => void,
+    // Reads the region again from the server and puts it in the session;
+    // undefined if it is gone (it is then taken out of the session).
+    onRefreshRegion: (id: number) => Promise<SessionRegion | undefined>,
 };
 
 // Under the timeline, for editors, only when a song needs something: a guess
 // to review, or edit mode (title, split, merge, not a song, delete; the edges are dragged
 // on the timeline).
+//
+// A region nobody labelled may come with the analysis's suggestion: "sounds
+// like <song>", or "repeats in N other takes". It is only ever offered: one
+// click accepts it, one click says "not a song", and what is known about who
+// plays in the region is spelled out next to it, because audio that sounds
+// like a song is often the band trying its parts and not a take.
 export function SongBar(props: SongBarProps) {
     const r = props.region;
     const [title, setTitle] = useState('');
@@ -43,6 +60,15 @@ export function SongBar(props: SongBarProps) {
     const [error, setError] = useState<string | null>(null);
     // a split whose first half was saved and whose second wasn't, to finish on a retry
     const [halfSplit, setHalfSplit] = useState<{ regionId: number, at: number, endSeconds: number } | null>(null);
+    // the "Name this song…" form of a group of unnamed takes is open
+    const [naming, setNaming] = useState(false);
+    // what changed on the server when a suggestion couldn't be accepted or a group named
+    const [notice, setNotice] = useState<string | null>(null);
+
+    useEffect(() => {
+        setNaming(false);
+        setNotice(null);
+    }, [r.id]);
 
     useEffect(() => {
         setTitle(r.songTitle ?? '');
@@ -83,6 +109,38 @@ export function SongBar(props: SongBarProps) {
     };
 
     const confirm = () => run(async () => props.onRegionSaved(await patchRegion(r.id, { confirm: true })));
+
+    // The suggestion, for a region without a label of its own.
+    const offer = r.songTitle === null ? shownSuggestion(r) : null;
+    const known = offer?.state === 'known' ? offer : null;
+    const repeats = offer?.state === 'repeats-unnamed' ? offer : null;
+
+    // "Looks right" on a suggestion. Refused (the suggestion is another song by
+    // now, or the region has a song or is gone): the region is read again, and
+    // either it carries the song already (an earlier click that timed out here
+    // got through) or a line says what changed.
+    const accept = () => {
+        if (!known || known.songId === null)
+            return;
+        const songId = known.songId;
+        setNotice(null);
+        run(async () => {
+            try {
+                props.onRegionSaved(await acceptSuggestion(r.id, songId));
+            } catch (e) {
+                if (!(e instanceof ApiError && (e.status === 409 || e.status === 404)))
+                    throw e;
+                const outcome = acceptOutcome(await props.onRefreshRegion(r.id), songId);
+                if (!outcome.done)
+                    setNotice(outcome.message);
+            }
+        });
+    };
+
+    const groupTakes: GroupTake[] = repeats
+        ? [{ regionId: r.id, sessionId: props.sessionId, ...props.session, startSeconds: r.startSeconds, endSeconds: r.endSeconds },
+            ...repeats.groupTakes]
+        : [];
 
     // Two songs detected as one: end this one at the playhead and start a new,
     // unlabelled one there that runs to the old end.
@@ -126,8 +184,8 @@ export function SongBar(props: SongBarProps) {
     // Two ways out for a region. "Not a song" keeps it, hidden, as an example
     // of what isn't one (a jam, talking, tuning), so it isn't suggested again;
     // "Delete" is for a region that was a mistake, and leaves no trace.
-    const reject = () => {
-        if (!window.confirm(rejectPrompt(r, formatProjectTime(r.startSeconds))))
+    const reject = (ask = true) => {
+        if (ask && !window.confirm(rejectPrompt(r, formatProjectTime(r.startSeconds))))
             return;
         run(async () => {
             await unlessGone(rejectRegion(r.id));
@@ -166,7 +224,7 @@ export function SongBar(props: SongBarProps) {
                             disabled={busy}
                         />
                         <datalist id="songTitles">
-                            {props.songs.map(s => <option key={s.id} value={s.title} />)}
+                            {pickerSongs(props.songs, r.suggestion).map(s => <option key={s.id} value={s.title} />)}
                         </datalist>
                         <button type="submit" className="btn" disabled={busy || title.trim() === (r.songTitle ?? '')}>
                             {title.trim() === '' ? 'Clear title' : findSong(props.songs, title) ? 'Label' : 'New song'}
@@ -178,7 +236,7 @@ export function SongBar(props: SongBarProps) {
                         {pendingSplit ? 'Finish the split' : 'Split at playhead'}
                     </button>
                     <button className="btn" disabled={busy || edgeBusy || !next} onClick={merge}>Merge with next</button>
-                    <button className="btn" disabled={busy || edgeBusy} onClick={reject}
+                    <button className="btn" disabled={busy || edgeBusy} onClick={() => reject()}
                         title="A jam, noodling, talking or tuning: hide it and don't suggest it again">Not a song</button>
                     <button className="btn danger" disabled={busy || edgeBusy} onClick={remove}
                         title="A region made by mistake: remove it for good">Delete</button>
@@ -189,13 +247,57 @@ export function SongBar(props: SongBarProps) {
                     </button>
                 </>
                 : <>
-                    <span className="reviewState"><span className="unreviewedDot" />{suggested ? 'Suggested' : 'Not reviewed'}</span>
-                    <strong className="songName">{regionLabel(r)}</strong>
+                    <span className="reviewState" title={offer?.stale ? STALE_HINT : undefined}>
+                        <span className="unreviewedDot" />
+                        {known ? 'Suggestion' : suggested ? 'Suggested' : 'Not reviewed'}
+                    </span>
+                    {known
+                        ? <span className="songName" title={scoreHint(known) ?? undefined}>Sounds like <strong>{known.songTitle}</strong></span>
+                        : repeats
+                            ? <span className="songName">{repeatsSentence(repeats.groupTakes.length)}</span>
+                            : <strong className="songName">{regionLabel(r)}</strong>}
                     {times}
                     <span className="spacer" />
                     <button className="btn" disabled={busy} onClick={props.onEdit}>Edit</button>
+                    {/* one click, no question: it comes back from "Not songs" in the Songs tab */}
+                    {offer && <button className="btn" disabled={busy} onClick={() => reject(false)}
+                        title="A jam, noodling, talking or tuning: hide it and don't suggest it again. It can be brought back from the Songs tab.">Not a song</button>}
                     {suggested && <button className="btn primary" disabled={busy} onClick={confirm}>Looks right</button>}
+                    {known && <button className="btn primary" disabled={busy} onClick={accept}
+                        title={`Label this region "${known.songTitle}"`}>Looks right</button>}
+                    {repeats && <button className="btn primary" disabled={busy || naming} onClick={() => setNaming(true)}
+                        title="Give these takes a song title">Name this song…</button>}
                 </>}
+            {offer &&
+                <div className="songBarSuggestion">
+                    {props.editing && known &&
+                        <span title={scoreHint(known) ?? undefined}>Sounds like <strong>{known.songTitle}</strong></span>}
+                    {props.editing && repeats && <span>{repeatsSentence(repeats.groupTakes.length)}</span>}
+                    {known && <Evidence evidence={known.evidence} />}
+                    {repeats && !naming &&
+                        <span className="groupLinks">
+                            {repeats.groupTakes.map(t =>
+                                <a key={t.regionId} href={sessionHref(t.sessionId, t.startSeconds)}
+                                    title={`${t.sessionTitle ?? t.sessionFolder}: open this take`}>{takeLinkText(t)}</a>)}
+                        </span>}
+                    {offer.stale && <span className="staleNote" title={STALE_HINT}>edges moved since, may be outdated</span>}
+                    {props.editing && known &&
+                        <button className="btn" disabled={busy || edgeBusy} onClick={accept}
+                            title={`Label this region "${known.songTitle}"`}>Looks right</button>}
+                    {props.editing && repeats && !naming &&
+                        <button className="btn" disabled={busy || edgeBusy} onClick={() => setNaming(true)}>Name this song…</button>}
+                </div>}
+            {repeats && repeats.groupId !== null && naming &&
+                <NameGroupForm
+                    groupId={repeats.groupId}
+                    takes={groupTakes}
+                    hereRegionId={r.id}
+                    songs={props.songs}
+                    onNamed={result => { setNaming(false); props.onGroupNamed(result); }}
+                    onChanged={message => { setNaming(false); setNotice(message); props.onRefreshRegion(r.id).catch(() => { /* the bar keeps what it has */ }); }}
+                    onCancel={() => setNaming(false)}
+                />}
+            {notice && <div className="songBarError" role="status"><span>{notice}</span></div>}
             {(error ?? props.dragError) && <div className="songBarError">
                 <span>{error ?? props.dragError}</span>
                 {unsavedEdge && error === null && <>

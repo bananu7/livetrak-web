@@ -3,8 +3,8 @@
 // <audio> elements' requests). Response types are shared with the backend.
 
 import type {
-    JobsOverview, MetadataSearch, MixInput, MixSource, MixSourceData, NoteInput, RegionInput, RegionPatch, RegionTempo, RejectedRegion, SessionDetail, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
-    Song, SongAttachment, SongAttachmentPatch, SongDetail, SongInput, SongWithCoverSource, TrackListPut, UploadBatch, UploadDeclaration,
+    AcceptSuggestionInput, JobsOverview, MetadataSearch, MixInput, MixSource, MixSourceData, NameGroupInput, NameGroupResult, NoteInput, RegionGroup, RegionInput, RegionPatch, RegionTempo, RejectedRegion, SessionDetail, SessionGolden, SessionMix, SessionNote, SessionRegion, SessionSummary, SessionTrack,
+    Song, SongAttachment, SongAttachmentPatch, SongDetail, SongInput, SongWithCoverSource, SuggestedRegions, TrackListPut, UploadBatch, UploadDeclaration,
 } from '../backend/src/api/types';
 
 export type Role = 'listener' | 'editor' | 'admin';
@@ -183,8 +183,9 @@ export function listSessions(): Promise<SessionSummary[]> {
     return request('/api/sessions');
 }
 
-export function getSession(id: number): Promise<SessionDetail> {
-    return request(`/api/sessions/${id}`);
+// `timeoutMs`: give up after that long, for a read a button waits on.
+export function getSession(id: number, timeoutMs?: number): Promise<SessionDetail> {
+    return request(`/api/sessions/${id}`, timeoutMs === undefined ? {} : { timeoutMs });
 }
 
 // --- songs and regions (writes need editor) ---------------------------------
@@ -300,6 +301,44 @@ export function restoreRegion(id: number): Promise<SessionRegion> {
 
 export function listRejectedRegions(sessionId: number): Promise<RejectedRegion[]> {
     return request(`/api/sessions/${sessionId}/rejected-regions`);
+}
+
+// --- song suggestions (writes need editor) ------------------------------------
+//
+// What the analysis makes of a region nobody labelled is part of every
+// SessionRegion (`suggestion`). It is only a suggestion: these two writes are
+// how a person turns one into a label.
+
+// "Looks right": labels the region with the song suggested for it. `songId` is
+// the suggestion the page showed; 409 if the stored one is another song by
+// now, 404 if the region is gone or has a confirmed song already.
+export function acceptSuggestion(regionId: number, songId: number): Promise<SessionRegion> {
+    return request(`/api/regions/${regionId}/suggestion/accept`, {
+        method: 'POST', body: JSON.stringify({ songId } satisfies AcceptSuggestionInput),
+    });
+}
+
+// the regions, in all sessions, that sound like a known song; most confident first
+export function listSuggestions(page: { limit?: number, offset?: number } = {}): Promise<SuggestedRegions> {
+    const query = new URLSearchParams();
+    if (page.limit !== undefined)
+        query.set('limit', String(page.limit));
+    if (page.offset)
+        query.set('offset', String(page.offset));
+    const q = query.toString();
+    // (a timeout, like the other lists a page shows "Loading…" for: it ends in an error with Retry)
+    return request(q === '' ? '/api/suggestions' : `/api/suggestions?${q}`, { timeoutMs: SAVE_TIMEOUT_MS });
+}
+
+// the groups of unnamed regions that sound like takes of one song, largest first
+export function listRegionGroups(): Promise<RegionGroup[]> {
+    return request('/api/region-groups', { timeoutMs: SAVE_TIMEOUT_MS });
+}
+
+// Names a group: labels its takes (or only `regionIds`) with an existing song
+// (`songId`) or a new one (`title`; 409 if a song has that title).
+export function nameRegionGroup(groupId: number, body: NameGroupInput): Promise<NameGroupResult> {
+    return request(`/api/region-groups/${groupId}/name`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 // Admins: mark a session as checked by hand from end to end (or take the mark back).

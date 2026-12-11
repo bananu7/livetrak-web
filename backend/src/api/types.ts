@@ -154,6 +154,28 @@ export type GroupTake = {
 // same song (two takes or more), largest first.
 export type RegionGroup = { groupId: number, takes: GroupTake[] };
 
+// GET /api/suggestions?limit=&offset=: the regions, in all sessions, whose
+// suggestion is `known`, most confident first (then newest session), for the
+// review page. `limit` is 1..200 (default 50); `total` counts them all.
+export type SuggestedRegion = {
+    regionId: number,
+    sessionId: number,
+    sessionFolder: string,
+    sessionTitle: string | null,
+    recordedAt: string | null,
+    startSeconds: number,
+    endSeconds: number,
+    // as in RegionSuggestion; never null here, the state being `known`
+    songId: number,
+    songTitle: string,
+    confidence: number,
+    minConfidence: number,
+    evidence: SuggestionEvidence,
+    stale: boolean,
+    computedAt: string,
+};
+export type SuggestedRegions = { total: number, suggestions: SuggestedRegion[] };
+
 // POST /api/regions/:id/suggestion/accept (editor): "looks right". Labels the
 // region with the suggested song, confirmed by the caller. `songId` is the
 // suggestion the caller saw: 409 if the stored one is another song by now.
