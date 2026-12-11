@@ -187,15 +187,16 @@
     max-width: var(--strip-max);
 }
 
-/* FX and master: two strips, at the mixer's right edge, in view when the
-   tracks scroll */
+/* FX and master: two strips, straight after the last track (room left over
+   when the strips are at their widest stays at the mixer's right end, not as
+   a gap that looks like a missing track), and stuck to the mixer's right edge
+   when the tracks scroll */
 .stage .channels > .buses {
     flex-grow: 2;
     display: flex;
     box-sizing: content-box;
     min-width: calc(2 * var(--strip-min));
     max-width: calc(2 * var(--strip-max));
-    margin-left: auto;
     padding-right: 10px;
     position: sticky;
     right: 0;
