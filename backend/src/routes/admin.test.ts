@@ -35,10 +35,10 @@ describe('GET /api/admin/jobs', () => {
         expect(body.finished.map(j => j.id).sort()).toEqual([doneId, failedId].sort());
         expect(body.finished.find(j => j.id === failedId)).toMatchObject({ status: 'failed', lastError: 'boom', sessionId: null });
         expect(body.counts).toEqual(expect.arrayContaining([
-            { type: 'analyze-session', status: 'done', count: 1 },
-            { type: 'analyze-session', status: 'failed', count: 1 },
-            { type: 'analyze-session', status: 'running', count: 1 },
-            { type: 'other', status: 'queued', count: 2 },
+            { type: 'analyze-session', status: 'done', count: 1, held: 0 },
+            { type: 'analyze-session', status: 'failed', count: 1, held: 0 },
+            { type: 'analyze-session', status: 'running', count: 1, held: 0 },
+            { type: 'other', status: 'queued', count: 2, held: 0 },
         ]));
         expect(Date.parse(body.now)).not.toBeNaN();
     });
