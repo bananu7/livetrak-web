@@ -11,7 +11,7 @@ const region = (id: number, confirmedAt: string | null): SessionRegion => ({
 const props: SessionBrowserProps = {
     regions: [], markers: [], notes: [], mixesByRegion: new Map(), selectedRegionId: null,
     playing: null, projectTime: 0, canEdit: true, noDrums: false, songMix: null, rejected: [],
-    onSelectRegion: () => {}, onSeek: () => {}, onRevertMix: () => {},
+    onSelectRegion: () => {}, onSeek: () => {}, onRevertMix: () => {}, onUseMix: () => {},
     sessionId: 1, onCopyMix: async () => ({ applied: 0, mixOnly: [], sessionOnly: [] }),
     onSaveMix: async () => {}, onRemoveMix: async () => {}, onAddNote: async () => {}, onRestoreRegion: async () => {},
 };

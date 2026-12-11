@@ -26,6 +26,8 @@ export type SessionBrowserProps = {
     songMix: { regionId: number, modified: boolean } | null,
     onSelectRegion: (r: SessionRegion) => void,
     onSeek: (time: number) => void,
+    // puts a song's saved mix on the mixer (unsaved) without moving the playhead
+    onUseMix: (r: SessionRegion) => void,
     onSaveMix: (r: SessionRegion) => Promise<void>,
     onRevertMix: () => void,
     onRemoveMix: (r: SessionRegion) => Promise<void>,
@@ -183,8 +185,14 @@ function MixesTab(props: TabProps & { copied: Copied | null, setCopied: (c: Copi
                     const mix = props.mixesByRegion.get(r.id)!;
                     const on = props.songMix?.regionId === r.id;
                     return (
-                        <div key={r.id} className={on ? 'mixRow on' : 'mixRow'} onClick={() => props.onSelectRegion(r)}>
-                            <div className="mixTitle"><span>{regionLabel(r)}</span><span className="time">{formatProjectTime(r.startSeconds)}</span></div>
+                        <div key={r.id} className={on ? 'mixRow on' : 'mixRow'}
+                            title={on ? undefined : 'Put this mix on the mixer. The playhead stays where it is.'}
+                            onClick={() => { if (!on) props.onUseMix(r); }}>
+                            <div className="mixTitle">
+                                <span>{regionLabel(r)}</span>
+                                <button className="time goToSong" title="Go to this song"
+                                    onClick={e => { e.stopPropagation(); props.onSelectRegion(r); }}>{formatProjectTime(r.startSeconds)}</button>
+                            </div>
                             <div className="mixMeta">{mix.authorName ?? 'Someone'}, {shortDate(mix.updatedAt)}</div>
                             {on && (props.songMix!.modified || props.canEdit) &&
                                 <div className="mixActions" onClick={e => e.stopPropagation()}>

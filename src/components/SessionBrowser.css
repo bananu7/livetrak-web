@@ -204,6 +204,21 @@
     font-weight: 400;
 }
 
+/* the song's start time in a mix row: the way to that song (the row itself
+   only puts its mix on the mixer) */
+.sessionBrowser .mixTitle button.goToSong {
+    flex: none;
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.sessionBrowser .mixTitle button.goToSong:hover {
+    text-decoration: underline;
+}
+
 .sessionBrowser .mixActions {
     display: flex;
     align-items: center;
