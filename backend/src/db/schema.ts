@@ -199,15 +199,50 @@ export interface AnalysisTable {
     createdAt: CreatedAt;
 }
 
-export interface EmbeddingsTable {
-    id: Generated<number>;
+// A session's audio fingerprints: one vector per window of the whole session
+// (window i starts at i * params.hopSeconds), packed. Written by the worker's
+// identify-session job (migration 0009).
+export interface SessionFingerprintsTable {
+    sessionId: number;
+    kind: string;
+    version: number;
+    params: ColumnType<unknown, string, string>;
+    source: ColumnType<unknown, string, string>;
+    dimensions: number;
+    windowCount: number;
+    // float32 little endian, windowCount x dimensions
+    vectors: Uint8Array;
+    // float32 little endian, one per window
+    levelDb: Uint8Array;
+    // one byte per window: 1 = fingerprinted, 0 = skipped as silent
+    valid: Uint8Array;
+    // float32 little endian, windowCount per file of `source`
+    trackLevelDb: Uint8Array;
+    seconds: number | null;
+    computedAt: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+// The worker's song guess for a region without a confirmed song (migration
+// 0009). Known = songId set and confidence >= minConfidence.
+export interface RegionSuggestionsTable {
     regionId: number;
-    model: string;
-    windowStartSeconds: number;
-    windowEndSeconds: number;
-    // pgvector text form, e.g. '[0.1,0.2,...]'
-    embedding: string;
-    createdAt: CreatedAt;
+    songId: number | null;
+    confidence: number | null;
+    minConfidence: number;
+    // [{ songId, score }], best first
+    candidates: ColumnType<unknown, string | undefined, string>;
+    windowCount: number;
+    // see SuggestionEvidence in api/types.ts
+    evidence: ColumnType<unknown, string | undefined, string>;
+    startSeconds: number;
+    endSeconds: number;
+    groupId: number | null;
+    groupedAt: Timestamp | null;
+    identifier: string;
+    identifierVersion: number;
+    thresholdsVersion: number;
+    trainingAsOf: Timestamp;
+    computedAt: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
@@ -269,7 +304,8 @@ export interface Database {
     notes: NotesTable;
     mixes: MixesTable;
     analysis: AnalysisTable;
-    embeddings: EmbeddingsTable;
+    sessionFingerprints: SessionFingerprintsTable;
+    regionSuggestions: RegionSuggestionsTable;
     jobs: JobsTable;
     uploads: UploadsTable;
     uploadFiles: UploadFilesTable;

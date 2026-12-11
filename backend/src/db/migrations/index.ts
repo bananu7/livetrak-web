@@ -7,6 +7,7 @@ import * as m0005 from './0005_golden_rejected.js';
 import * as m0006 from './0006_song_metadata.js';
 import * as m0007 from './0007_song_attachments.js';
 import * as m0008 from './0008_song_original_bpm.js';
+import * as m0009 from './0009_song_suggestions.js';
 
 // Listed explicitly (not read from the directory) so the compiled output needs
 // no file-system lookups. Names sort in apply order; never rename or edit a
@@ -20,4 +21,5 @@ export const migrations: Record<string, Migration> = {
     '0006_song_metadata': m0006,
     '0007_song_attachments': m0007,
     '0008_song_original_bpm': m0008,
+    '0009_song_suggestions': m0009,
 };

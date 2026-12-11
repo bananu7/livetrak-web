@@ -70,7 +70,102 @@ export type SessionRegion = {
     // for a region labelled with a song: whether it is a full take of it; null
     // without a song
     takeType: TakeType | null,
+    // the worker's stored song suggestion, for a region without a confirmed
+    // song; null for a region that has one, and until the worker has looked
+    // at the region (its identify-session job)
+    suggestion: RegionSuggestion | null,
 };
+
+// What the analysis worker makes of a region that has no confirmed song. It is
+// computed in the background and stored, so reading it costs nothing; it is
+// only ever a suggestion: nothing labels a region but a person (PATCH
+// /api/regions/:id, or the two POSTs below).
+//
+// - `known`: it sounds like the takes of `songId` (confidence >= minConfidence).
+//   That means harmonically close, not "a take of it": the band talking a part
+//   through, or one guitar trying the riff, scores like the song. `evidence`
+//   is there to say so ("sounds like X, no drums for most of it").
+// - `repeats-unnamed`: no known song, but it sounds like other unnamed regions:
+//   `groupId`, and the other takes of the group in `groupTakes`.
+// - `none`: neither.
+export type SuggestionState = 'known' | 'repeats-unnamed' | 'none';
+
+export type RegionSuggestion = {
+    state: SuggestionState,
+    // The best guess, also when it is below the threshold (state is then not
+    // `known`); null with nothing to compare with (no tagged takes yet, or the
+    // region is too short or silent).
+    songId: number | null,
+    songTitle: string | null,
+    // 0..1, as measured: the median, over the region's windows, of the best
+    // cosine to a window of a take of that song. In practice 0.93..1.
+    confidence: number | null,
+    // the threshold `known` was judged with
+    minConfidence: number,
+    // the next best songs, best first (at most two); score = their share of the votes
+    runnersUp: { songId: number, songTitle: string, score: number }[],
+    evidence: SuggestionEvidence,
+    // set when state is `repeats-unnamed`. Numbers are stable while a group
+    // keeps most of its takes, and never reused.
+    groupId: number | null,
+    // the other regions of the group, newest session first
+    groupTakes: GroupTake[],
+    // the region's bounds were changed since this was computed; a new one is on its way
+    stale: boolean,
+    // which rule made the guess, e.g. chroma-knn, and its version
+    identifier: string,
+    identifierVersion: number,
+    computedAt: string,
+};
+
+// What else the worker knows about the region, to tell a take from something
+// that only sounds like the song. Any of the numbers can be null (not known).
+export type SuggestionEvidence = {
+    // how many 10 s windows of the region the guess is made from; 0 = none
+    windows: number,
+    // the share of the windows' votes the guessed song got, 0..1
+    voteShare: number | null,
+    // the share of the region's windows whose own best song is the guessed one
+    windowShare: number | null,
+    // the share of the region during which the drums play (from the session's
+    // beat map); null if the session has none
+    drumsShare: number | null,
+    // how many of the pitched tracks (guitars, bass, vocals: every track but the
+    // drums and the aux input) are active in the region, of how many
+    pitchedActive: number | null,
+    pitchedTotal: number | null,
+    // each of those tracks: its level in the region (median RMS, dB re full
+    // scale), its loud level over the session (90th percentile), and whether the
+    // first is within 12 dB of the second
+    tracks: { file: string, name: string | null, levelDb: number | null, loudDb: number | null, active: boolean }[],
+};
+
+export type GroupTake = {
+    regionId: number,
+    sessionId: number,
+    sessionFolder: string,
+    sessionTitle: string | null,
+    recordedAt: string | null,
+    startSeconds: number,
+    endSeconds: number,
+};
+
+// GET /api/region-groups: every group of unnamed regions that sound like the
+// same song (two takes or more), largest first.
+export type RegionGroup = { groupId: number, takes: GroupTake[] };
+
+// POST /api/regions/:id/suggestion/accept (editor): "looks right". Labels the
+// region with the suggested song, confirmed by the caller. `songId` is the
+// suggestion the caller saw: 409 if the stored one is another song by now.
+// Answers the region as PATCH /api/regions/:id does.
+export type AcceptSuggestionInput = { songId: number };
+
+// POST /api/region-groups/:id/name (editor): names a group. Give `songId` (an
+// existing song) or `title` (a new one; 409 if a song has that title), and
+// optionally `regionIds` to label only some of the group's takes (default:
+// all). Each is labelled with the song and confirmed by the caller.
+export type NameGroupInput = { songId?: number, title?: string, regionIds?: number[] };
+export type NameGroupResult = { song: Song, regionIds: number[] };
 
 // How much of its song a take is, judged by length alone (no audio analysis):
 // - full: at least half the song's typical take length;

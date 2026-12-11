@@ -18,6 +18,7 @@ time), the fingerprint and the window parameters.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import itertools
 import json
@@ -115,19 +116,27 @@ def _blocks(chunks: Iterator[np.ndarray], n: int) -> Iterator[np.ndarray]:
 
 
 def mix_blocks(paths: Sequence[Path], sample_rate: int, block_samples: int,
-               should_stop: Callable[[], bool] | None = None) -> Iterator[np.ndarray]:
+               should_stop: Callable[[], bool] | None = None,
+               track_power: list[np.ndarray] | None = None) -> Iterator[np.ndarray]:
     """The sum of the files' mono signals, `block_samples` at a time. A file
-    that ends early counts as silence from there on."""
+    that ends early counts as silence from there on. With `track_power`, each
+    block also appends each file's own mean square there (one number per
+    file, in the order of `paths`)."""
     # every file has its own ffmpeg, read in step: nothing is buffered beyond a block per file
     readers = [_blocks(stream_pcm(p, sample_rate, should_stop=should_stop), block_samples) for p in paths]
     try:
         for parts in itertools.zip_longest(*readers):
             out = np.zeros(block_samples, dtype=np.float32)
             longest = 0
-            for part in parts:
+            power = np.zeros(len(parts))
+            for i, part in enumerate(parts):
                 if part is not None:
                     out[:len(part)] += part
                     longest = max(longest, len(part))
+                    if track_power is not None:
+                        power[i] = np.sum(np.square(part, dtype=np.float64)) / block_samples
+            if track_power is not None:
+                track_power.append(power)
             yield out[:longest]
     finally:
         for r in readers:
@@ -163,6 +172,9 @@ class SessionWindows:
     level_db: np.ndarray  # (n,) RMS of the mix, dB re full scale
     valid: np.ndarray     # (n,) bool
     seconds: float = 0.0  # what computing them took (0 when unknown)
+    # (files, n): each mixed file's own RMS in each window, dB re full scale,
+    # in the order the files were mixed; None when it wasn't kept (the cache)
+    track_level_db: np.ndarray | None = None
 
     @property
     def starts(self) -> np.ndarray:
@@ -178,6 +190,16 @@ class SessionWindows:
             mid = s + w / 2
             whole = (mid >= start) & (mid <= end)
         return np.flatnonzero(whole & self.valid)
+
+    def spanning(self, start: float, end: float) -> np.ndarray:
+        """Like `inside`, with the skipped (silent) windows too."""
+        s = self.starts
+        w = self.params.window_seconds
+        whole = (s >= start - 1e-9) & (s + w <= end + 1e-9)
+        if not whole.any():
+            mid = s + w / 2
+            whole = (mid >= start) & (mid <= end)
+        return np.flatnonzero(whole)
 
 
 def embed_windows(blocks: Iterator[np.ndarray], fingerprint: Fingerprint, params: WindowParams,
@@ -261,6 +283,43 @@ def _save(entry: Path, key: str, w: SessionWindows) -> None:
     os.replace(tmp, entry)
 
 
+def session_paths(folder: Path, tracks: Sequence[Track], params: WindowParams) -> list[Path]:
+    """The track files of the fingerprint's mix that are there, in mix order."""
+    return [folder / t.file for t in mix_tracks(tracks, params.mix) if (folder / t.file).is_file()]
+
+
+def window_levels(track_power: Sequence[np.ndarray], windows: int, hops_per_window: int, files: int) -> np.ndarray:
+    """Per-hop mean squares of each file (`mix_blocks`) -> (files, windows) dB:
+    a window's level is the mean over its hops."""
+    hops = windows + hops_per_window - 1 if windows else 0
+    power = np.stack(track_power[:hops]) if hops else np.zeros((0, files))
+    total = np.concatenate([np.zeros((1, files)), np.cumsum(power, axis=0)])
+    mean = (total[hops_per_window:] - total[:-hops_per_window]) / hops_per_window if windows else np.zeros((0, files))
+    return (10.0 * np.log10(np.maximum(mean, 1e-12))).T.astype(np.float32)
+
+
+def _checkpointed(blocks: Iterator[np.ndarray], checkpoint: Callable[[], None], every: int) -> Iterator[np.ndarray]:
+    for i, block in enumerate(blocks):
+        if i % every == 0:
+            checkpoint()
+        yield block
+
+
+def embed_paths(paths: Sequence[Path], fingerprint: Fingerprint, params: WindowParams = WindowParams(),
+                should_stop: Callable[[], bool] | None = None,
+                checkpoint: Callable[[], None] | None = None) -> SessionWindows:
+    """The windows of the mix of `paths`, with each file's own level per
+    window. `checkpoint` is called about once a minute of audio."""
+    hop = round(params.hop_seconds * fingerprint.sample_rate)
+    power: list[np.ndarray] = []
+    blocks = mix_blocks(paths, fingerprint.sample_rate, hop, should_stop, power)
+    if checkpoint is not None:
+        blocks = _checkpointed(blocks, checkpoint, max(1, round(60 / params.hop_seconds)))
+    out = embed_windows(blocks, fingerprint, params)
+    levels = window_levels(power, len(out.valid), params.hops_per_window, len(paths))
+    return dataclasses.replace(out, track_level_db=levels)
+
+
 def embed_session(folder: Path, tracks: Sequence[Track], fingerprint: Fingerprint,
                   params: WindowParams = WindowParams(), cache_dir: Path | None = None,
                   should_stop: Callable[[], bool] | None = None) -> SessionWindows:
@@ -268,7 +327,7 @@ def embed_session(folder: Path, tracks: Sequence[Track], fingerprint: Fingerprin
     `cache_dir` when the track files, fingerprint and parameters are the same
     as when the entry was written. Track files that aren't there are left out,
     as the job leaves them out."""
-    paths = [folder / t.file for t in mix_tracks(tracks, params.mix) if (folder / t.file).is_file()]
+    paths = session_paths(folder, tracks, params)
     if not paths:
         raise FileNotFoundError(f"no track files to fingerprint under {folder} (mix {params.mix!r})")
     key = cache_key(paths, fingerprint, params)
@@ -279,8 +338,7 @@ def embed_session(folder: Path, tracks: Sequence[Track], fingerprint: Fingerprin
         cached = _load(entry, key, fingerprint.name, params)
         if cached is not None:
             return cached
-    hop = round(params.hop_seconds * fingerprint.sample_rate)
-    out = embed_windows(mix_blocks(paths, fingerprint.sample_rate, hop, should_stop), fingerprint, params)
+    out = embed_paths(paths, fingerprint, params, should_stop)
     log.info("%s: %d windows (%d embedded) with %s in %.1f s", folder.name, len(out.valid), int(out.valid.sum()),
              fingerprint.name, out.seconds)
     if entry is not None:

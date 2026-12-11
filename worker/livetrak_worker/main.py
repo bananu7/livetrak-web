@@ -26,6 +26,7 @@ import psycopg
 from . import db
 from .audio import Interrupted
 from .jobs import HANDLERS, Context
+from .thresholds import Thresholds
 
 log = logging.getLogger("livetrak_worker")
 
@@ -40,6 +41,7 @@ class Config:
     worker_id: str
     poll_seconds: float
     lock_timeout_seconds: float
+    thresholds: Thresholds = Thresholds()
 
     @staticmethod
     def from_env() -> Config:
@@ -54,6 +56,7 @@ class Config:
             worker_id=os.environ.get("WORKER_ID") or socket.gethostname(),
             poll_seconds=float(os.environ.get("POLL_SECONDS", "5")),
             lock_timeout_seconds=float(os.environ.get("LOCK_TIMEOUT_SECONDS", "3600")),
+            thresholds=Thresholds.from_env(),
         )
 
 
@@ -116,6 +119,7 @@ class Worker:
             store=db.PgStore(conn, job.id, self.config.worker_id),
             session_root=self.config.session_root,
             should_stop=self.stop.is_set,
+            thresholds=self.config.thresholds,
         )
         try:
             result = HANDLERS[job.type](ctx, job)

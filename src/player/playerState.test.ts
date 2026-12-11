@@ -4,7 +4,7 @@ import { MIN_SONG_SECONDS, dragEdge, edgeLimits, editView, followPlayhead, noteI
 
 const region = (id: number, startSeconds: number, endSeconds: number): SessionRegion => ({
     id, startSeconds, endSeconds, songId: null, songTitle: null, source: 'auto',
-    confidence: null, confirmedBy: null, confirmedAt: null, bpm: null, takeType: null,
+    confidence: null, confirmedBy: null, confirmedAt: null, bpm: null, takeType: null, suggestion: null,
 });
 
 const note = (id: number, atSeconds: number | null, regionId: number | null): SessionNote => ({

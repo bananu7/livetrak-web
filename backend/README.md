@@ -15,13 +15,13 @@ lockfile).
 |---|---|
 | `src/db/migrations/` | Schema, as SQL. Shared with the Python analysis worker: change it only through a new migration. |
 | `src/db/schema.ts` | Kysely types for the tables (camelCase; the DB is snake_case via `CamelCasePlugin`). |
-| `src/analysis/` | Queueing analysis (`backfill.ts`), the drum-name rule (`drums.ts`), region tempo from the beat map (`beats.ts`), take types (`takeType.ts`). |
+| `src/analysis/` | Queueing analysis (`backfill.ts`) and song identification (`identify.ts`), reading stored song suggestions (`suggestions.ts`), the drum-name rule (`drums.ts`), region tempo from the beat map (`beats.ts`), take types (`takeType.ts`). |
 | `src/db/jobs.ts` | Job queue protocol: enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete, fail, requeue stale. |
 | `src/auth.ts` | Better Auth: username + password (username plugin), public sign-up disabled, roles `admin` / `editor` / `listener`; rate limits, cookie and origin settings. |
 | `src/http.ts` | Session middleware and `requireRole` (listener < editor < admin). |
 | `src/app.ts` | HTTP app: `/healthz`, `/api/auth/*`, and the route modules. |
 | `src/slowLog.ts` | Middleware: one log line per request slower than `SLOW_REQUEST_MS`. |
-| `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `songs.ts` (`GET /api/songs/:id`), `edit.ts` (edit API); `input.ts` checks request bodies. |
+| `src/routes/` | Route modules, one per area: `me.ts` (`GET /api/me`), `sessions.ts` (read API and file streaming), `suggestions.ts` (accepting a suggestion, groups of unnamed takes), `songs.ts` (`GET /api/songs/:id`), `edit.ts` (edit API); `input.ts` checks request bodies. |
 | `src/routes/metadata.ts`, `src/metadata/` | Song metadata from outside: MusicBrainz search, cover download and cache, link checks; see [Song metadata](#song-metadata). `outbound.ts` is the only code that calls other sites. |
 | `src/mix/format.ts` | The stored mix format (v1) and its validator; see [Mixes](#mixes). |
 | `src/mix/match.ts` | Matching a mix's channels to another session's tracks by name; see [Mixes of other sessions](#mixes-of-other-sessions). |
@@ -49,6 +49,7 @@ are `{ "error": "…" }`. Response types are in `src/api/types.ts`.
 | GET | `/api/sessions/:id` | listener | `SessionDetail`: tracks (by position, hidden ones last with `hidden: true`), markers, regions with song title and `takeType`, notes with author name, mixes with data, and the servable `files` in the folder. 400 for a malformed id, 404 if unknown |
 | GET, HEAD | `/api/sessions/:id/files/:name` | listener | A file from the session's folder, streamed |
 | GET | `/api/sessions/:id/tracks/:trackId/peaks/:resolution` | listener | Waveform peaks from the analysis worker (`overview`: 16384 samples per pixel, `full`: 1024), audiowaveform v2 8-bit `.dat`; `ETag`, 304 on `If-None-Match`. Tracks that have them say `hasPeaks: true` |
+| GET | `/api/region-groups` | listener | `RegionGroup[]`: `{ groupId, takes }`, the groups of unnamed regions that sound like takes of one song, largest first; see [Song suggestions](#song-suggestions) |
 | GET | `/api/regions/:id/tempo` | listener | `RegionTempo`: `{ bpm, beats }`, the beats (seconds from the session start) inside the region's current bounds, read off the session's beat map, for the player's tempo line; `{ bpm: null, beats: [] }` if the worker hasn't analysed the session or nobody plays there |
 | GET | `/api/songs/:id/cover` | listener | The song's cached cover image (JPEG, PNG or WebP); 404 without one. The URL in `coverUrl` carries a version, so it is cached for a year |
 | GET | `/api/songs/:id` | listener | `SongDetail`: the song with its metadata (artist, release, year, MusicBrainz ids, `coverUrl`, links), its `takes` (every region labelled with it, across sessions: session folder/title/date, bounds, bpm, `confirmed`, `takeType`, and `tempoPercent` and `tightness` from [Song stats](#song-stats); newest session first), `typicalSeconds` (see [Take types](#take-types)), `stats` (first and last played, takes by type, sessions, the tempo reference) and `sessionNotes`, the notes in those takes (attached to the take's region, or unattached with `atSeconds` inside it, start ≤ at < end) with author name, session and the take's `regionId`. 400 for a malformed id, 404 if unknown |
@@ -79,6 +80,8 @@ anything shared, notes belong to their author.
 | POST | `/api/regions/:id/reject` | | 204. "Not a song": hidden, kept as a negative example. 404 if unknown or already rejected |
 | POST | `/api/regions/:id/restore` | | `SessionRegion`: a rejected region back, unlabelled and confirmed by the caller. 404 if it isn't rejected |
 | GET | `/api/sessions/:id/rejected-regions` | – (listener) | `RejectedRegion[]` by start |
+| POST | `/api/regions/:id/suggestion/accept` | `{ songId }` | `SessionRegion`, now tagged with the song and confirmed by the caller. 404 if the region is unknown, rejected or already a confirmed take; 409 if `songId` is not the song stored as its suggestion (it changed since the caller saw it) |
+| POST | `/api/region-groups/:id/name` | `{ songId }` or `{ title }`, `regionIds?` | `{ song, regionIds }`: tags every region of the group (or only `regionIds`, which must be in it) with the song, confirmed by the caller; a region someone confirmed with a song meanwhile is left as it is and not in the result. `title` creates the song (409 if one has that title). 400 for an unknown song or a region outside the group, 404 if the group has no unnamed regions |
 | PUT, DELETE | `/api/sessions/:id/golden` | – (**admin**) | `{ id, goldenAt }`: marks the session golden, or takes the mark back. Marking again keeps the first mark |
 | POST | `/api/sessions/:id/notes` | `{ body, atSeconds?, regionId? }` | 201 `SessionNote`; the region must be in the session |
 | PATCH, DELETE | `/api/notes/:id` | `{ body?, atSeconds?, regionId? }` | Author or admin only (403) |
@@ -543,6 +546,56 @@ kubectl exec $B -- node dist/cli/analyze.js --beats          # analysed sessions
 ```
 
 A session counts as analysed once the worker wrote its `analysis-run` row.
+
+### Song suggestions
+
+After analysing a session the worker runs `identify-session` on it: it stores
+the session's fingerprints and, for every region that isn't a confirmed take
+or rejected, which song it sounds like (compared with the takes people
+tagged, in all sessions), plus one global `group-unnamed` job that groups the
+regions that sound like each other but like no known song. The worker only
+writes `session_fingerprints` and `region_suggestions`; it never changes a
+region. The details and the measurements are in `worker/README.md`.
+
+Each region in `GET /api/sessions/:id` has `suggestion`, read from what is
+stored (two queries per session, whatever the number of regions): null for a
+confirmed take, and for a region the worker hasn't looked at yet. Otherwise:
+
+| Field | |
+|---|---|
+| `state` | `known`: sounds like `songId`. `repeats-unnamed`: like no known song, but like the regions in `groupTakes`. `none`: neither |
+| `songId`, `songTitle` | the best match, also when `state` isn't `known` (it was below the threshold); null with nothing to compare with |
+| `confidence`, `minConfidence` | the score as measured, 0..1, and the threshold it was held against: `known` means `confidence >= minConfidence` |
+| `runnersUp` | `[{ songId, songTitle, score }]`, the next best songs |
+| `evidence` | `{ windows, voteShare, windowShare, drumsShare, pitchedActive, pitchedTotal, tracks: [{ file, name, levelDb, loudDb, active }] }`; any number may be null. `drumsShare` is the share of the region where the drums play |
+| `groupId`, `groupTakes` | for `repeats-unnamed`: the group, and its other regions as `{ regionId, sessionId, sessionFolder, sessionTitle, recordedAt, startSeconds, endSeconds }`, newest session first |
+| `stale` | the region's bounds changed since this was computed; a new job is already queued |
+| `identifier`, `identifierVersion`, `computedAt` | what computed it, and when |
+
+`known` is a suggestion, never a label: the score says the region is
+harmonically close to that song, and the band talking a part through or one
+guitar trying the riff score like a take. That is what `evidence` is for
+("sounds like X, no drums for most of it"). Nothing is confirmed without a
+person: accepting (`POST /api/regions/:id/suggestion/accept`) and naming a
+group (`POST /api/region-groups/:id/name`) are ordinary edits by the caller,
+and what a person confirmed is never changed by the worker.
+
+Edits queue the job again (priority 5, 30 s later, one job per session however
+many edits): for the edited session when a region is drawn, moved, tagged,
+confirmed, rejected, restored or deleted, and for every session with an
+unnamed region when that changed the set of takes (a song deleted, too). Only
+sessions that already have fingerprints are queued this way; a session gets
+its first run from `analyze-session` or from the command below. Nothing is
+queued at startup or by a migration:
+
+```sh
+kubectl exec $B -- node dist/cli/identify.js                          # every session with regions and no fingerprints yet (priority 0)
+kubectl exec $B -- node dist/cli/identify.js --folder 260101_100000   # one session
+kubectl exec $B -- node dist/cli/identify.js --force                  # also those that have fingerprints: suggestions again
+```
+
+The first run of a session reads its audio (minutes per session); later runs
+only the stored fingerprints.
 
 ### Tempo
 
