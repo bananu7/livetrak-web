@@ -476,6 +476,16 @@ export function Player(props: PlayerProps) {
         setSession(s => s && { ...s, mixes: s.mixes.filter(m => m.id !== existing.id) });
     };
 
+    // Another song's saved mix onto the mixer, where the playhead is: picked
+    // in the mix list to hear it here, not to go to that song. Like a change
+    // made by hand, it goes to the playing song's mix (then unsaved) or to the
+    // free mix.
+    const useSongMix = (r: SessionRegion) => {
+        const saved = mixesByRegion.get(r.id);
+        if (saved)
+            changeMix(m => fitMix(saved.data as MixData, trackFiles, m));
+    };
+
     // A mix of another session onto the mixer, by track name. It goes the way
     // of a change made by hand: to the song's mix if one is playing (which
     // then has unsaved changes), to the free mix otherwise. Nothing is saved.
@@ -644,6 +654,7 @@ export function Player(props: PlayerProps) {
                         onRemoveMix={removeSongMix}
                         sessionId={session.id}
                         onCopyMix={copyMix}
+                        onUseMix={useSongMix}
                         onAddNote={addNote}
                         rejected={rejected}
                         onRestoreRegion={onRestoreRegion}
