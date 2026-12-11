@@ -97,16 +97,59 @@ describe('bufferStep', () => {
 
     it('gives up a hold after the maximum time and plays on', () => {
         const r = run(held, [observe(heldAt + MAX_HOLD_MS - 1, 1), observe(heldAt + MAX_HOLD_MS, 1)]);
-        expect(r.state).toEqual(playing);
+        expect(r.state).toEqual({ kind: 'unsynced', enabled: true });
+        expect(wantsPlayback(r.state)).toBe(true);
+        expect(isBuffering(r.state)).toBe(false);
         expect(r.actions).toEqual(['resume']);
         expect(r.stalls).toEqual([{ durationMs: MAX_HOLD_MS, end: 'timeout' }]);
     });
 
-    it('holds again after a timeout if the track is still behind after the grace period', () => {
+    // it used to hold again after the grace period: one burst of the same
+    // half second every MAX_HOLD_MS for as long as the track stayed behind
+    it('does not hold again after a timeout while the track is still behind', () => {
         const t = heldAt + MAX_HOLD_MS;
-        const r = run(held, [observe(t, 1), observe(t + 100, 1), observe(t + 100 + GRACE_MS - 1, 1), observe(t + 100 + GRACE_MS, 1)]);
-        expect(r.actions).toEqual(['resume', 'hold']);
-        expect(r.state).toEqual({ kind: 'buffering', enabled: true, heldAt: t + 100 + GRACE_MS, readySince: null });
+        const events = [observe(t, 1)];
+        for (let now = t + 100; now <= t + 4 * MAX_HOLD_MS; now += 100)
+            events.push(observe(now, 1));
+        const r = run(held, events);
+        expect(r.actions).toEqual(['resume']);
+        expect(r.state).toEqual({ kind: 'unsynced', enabled: true });
+        expect(r.stalls).toEqual([{ durationMs: MAX_HOLD_MS, end: 'timeout' }]);
+    });
+
+    const unsynced = run(held, [observe(heldAt + MAX_HOLD_MS, 1)]).state;
+
+    it('waits for tracks again once all of them have been ready after a timeout', () => {
+        const t = heldAt + MAX_HOLD_MS;
+        const ready = run(unsynced, [observe(t + 3000, 1), observe(t + 3100, 0)]);
+        expect(ready.state).toEqual(playing);
+        expect(ready.actions).toEqual([]);
+        const again = run(ready.state, [observe(t + 9000, 1), observe(t + 9000 + GRACE_MS, 1)]);
+        expect(again.actions).toEqual(['hold']);
+        expect(again.state.kind).toBe('buffering');
+    });
+
+    it('waits for tracks again after a seek that follows a timeout', () => {
+        const t = heldAt + MAX_HOLD_MS;
+        const r = run(unsynced, [{ type: 'seek', now: t + 1000 }, observe(t + 1100, 1), observe(t + 1100 + GRACE_MS, 1)]);
+        expect(r.actions).toEqual(['hold']);
+        expect(r.state).toEqual({ kind: 'buffering', enabled: true, heldAt: t + 1100 + GRACE_MS, readySince: null });
+    });
+
+    it('pauses after a timeout, and starts afresh on the next play', () => {
+        const t = heldAt + MAX_HOLD_MS;
+        const paused = run(unsynced, [{ type: 'pause', now: t + 500 }, observe(t + 600, 1)]);
+        expect(paused.state).toEqual({ kind: 'idle', enabled: true });
+        expect(paused.actions).toEqual([]);
+        expect(paused.stalls).toEqual([]);
+        const again = run(paused.state, [{ type: 'play' }, observe(t + 2000, 1), observe(t + 2000 + GRACE_MS, 1)]);
+        expect(again.actions).toEqual(['hold']);
+    });
+
+    it('turning the toggle off after a timeout just plays', () => {
+        const r = run(unsynced, [{ type: 'setEnabled', enabled: false, now: heldAt + MAX_HOLD_MS + 100 }]);
+        expect(r.state).toEqual({ kind: 'playing', enabled: false });
+        expect(r.actions).toEqual([]);
     });
 
     it('does not time out once the tracks are ready: it settles and resumes as usual', () => {
