@@ -83,3 +83,33 @@
     font-size: 13px;
     color: #f0c040;
 }
+
+/* "Sounds like <song>" / "Repeats in N other takes": not a title, so not as heavy as one */
+.songBar span.songName {
+    font-weight: 400;
+}
+
+/* the suggestion's second line: the evidence, the other takes of the group */
+.songBar .songBarSuggestion {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    min-width: 0;
+    font-size: 14px;
+}
+
+.songBar .groupLinks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.songBar .nameGroupForm {
+    max-width: 760px;
+    padding-top: 6px;
+    border-top: 1px solid #333;
+}

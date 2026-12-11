@@ -1,11 +1,11 @@
 // Song suggestions: acting on what the worker stored (analysis/suggestions.ts
 // reads it; it is part of every SessionRegion). The worker never labels a
-// region. These two routes are how a suggestion becomes a label, and both
+// region. The two POST routes are how a suggestion becomes a label, and both
 // record it as the caller's own decision (confirmed_by), like any other edit.
 
-import type { ApiError, NameGroupResult, RegionGroup } from '../api/types.js';
+import type { ApiError, NameGroupResult, RegionGroup, SuggestedRegions } from '../api/types.js';
 import { openRegion, queueIdentifyAfterEdit } from '../analysis/identify.js';
-import { groupMembers, regionGroups } from '../analysis/suggestions.js';
+import { groupMembers, regionGroups, suggestedRegions } from '../analysis/suggestions.js';
 import { getSessionRegion } from '../db/regions.js';
 import { getSong } from '../db/songs.js';
 import { requireRole, currentUser, type RouteModule } from '../http.js';
@@ -13,6 +13,21 @@ import { Fields, jsonObject, parseId } from './input.js';
 
 const bad = (errors: string[] | string) =>
     ({ error: 'invalid request', details: Array.isArray(errors) ? errors : [errors] });
+
+// GET /api/suggestions: the archive has a few hundred sessions, so a page is
+// plenty for a screen and the whole list is never one response.
+const DEFAULT_PAGE = 50;
+const MAX_PAGE = 200;
+
+// A whole number from the query string within min..max; `fallback` when absent, null when it isn't one.
+function pageNumber(value: string | undefined, fallback: number, min: number, max: number): number | null {
+    if (value === undefined)
+        return fallback;
+    if (!/^\d{1,10}$/.test(value))
+        return null;
+    const n = Number(value);
+    return n >= min && n <= max ? n : null;
+}
 
 function isUniqueViolation(e: unknown): boolean {
     return typeof e === 'object' && e !== null && (e as { code?: unknown }).code === '23505';
@@ -55,6 +70,16 @@ export const suggestionRoutes: RouteModule = (app, { db }) => {
             return c.json({ error: 'the region was changed meanwhile' } satisfies ApiError, 409);
         await queueIdentifyAfterEdit(db, { sessionId: row.sessionId, takesChanged: true });
         return c.json(await getSessionRegion(db, id));
+    });
+
+    // Every region with a known suggestion, across sessions, for the review
+    // page: a page of them (one query), most confident first.
+    app.get('/api/suggestions', requireRole('listener'), async c => {
+        const limit = pageNumber(c.req.query('limit'), DEFAULT_PAGE, 1, MAX_PAGE);
+        const offset = pageNumber(c.req.query('offset'), 0, 0, 2 ** 31 - 1);
+        if (limit === null || offset === null)
+            return c.json(bad(limit === null ? `limit: expected 1..${MAX_PAGE}` : 'offset: expected a whole number, 0 or more'), 400);
+        return c.json(await suggestedRegions(db, { limit, offset }) satisfies SuggestedRegions);
     });
 
     app.get('/api/region-groups', requireRole('listener'), async c =>

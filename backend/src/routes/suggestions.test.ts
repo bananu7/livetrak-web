@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { NameGroupResult, RegionGroup, SessionDetail, SessionRegion, Song } from '../api/types.js';
+import type { NameGroupResult, RegionGroup, SessionDetail, SessionRegion, Song, SuggestedRegions } from '../api/types.js';
 import { queueIdentify } from '../analysis/identify.js';
 import type { Role } from '../db/schema.js';
 import { createTestApp, type TestApp } from '../test/app.js';
@@ -122,6 +122,53 @@ describe('song suggestions', () => {
         expect((await t.request('/api/region-groups')).status).toBe(401);
     });
 
+    it('lists the known suggestions of all sessions, most confident first, a page at a time', async () => {
+        const path = '/api/suggestions';
+        expect((await t.request(path)).status).toBe(401);
+        for (const query of ['limit=0', 'limit=201', 'limit=x', 'offset=-1', 'offset=1.5'])
+            expect((await send('GET', `${path}?${query}`)).status, query).toBe(400);
+        // only likeKnown so far: the grouped one is below the threshold, the take's is never shown
+        const one = await json<SuggestedRegions>(await send('GET', path, undefined, 'listener'), 200);
+        expect(one).toEqual({
+            total: 1,
+            suggestions: [{
+                regionId: likeKnown, sessionId: a, sessionFolder: '260103_100000', sessionTitle: null, recordedAt: '2026-01-03T09:00:00.000Z',
+                startSeconds: 100, endSeconds: 300, songId: known.id, songTitle: 'Song A',
+                confidence: expect.closeTo(0.991, 5), minConfidence: expect.closeTo(0.984, 5),
+                evidence: expect.objectContaining({ windows: 40, drumsShare: 0.12, pitchedActive: 1, pitchedTotal: 2 }),
+                stale: false, computedAt: expect.any(String),
+            }],
+        });
+        expect(one.suggestions[0]!.evidence.tracks.map(x => x.file)).toEqual(['TRACK04.m4a', 'TRACK05.m4a']);
+
+        // more of them, in other sessions: one more confident, one less, one rejected, one moved since
+        const more = (await t.db.insertInto('regions').values([
+            { sessionId: b, startSeconds: 2000, endSeconds: 2100, source: 'auto' as const },
+            { sessionId: c, startSeconds: 2000, endSeconds: 2100, source: 'auto' as const },
+            { sessionId: c, startSeconds: 3000, endSeconds: 3100, source: 'auto' as const, rejectedAt: new Date() },
+            { sessionId: b, startSeconds: 4000, endSeconds: 4100, source: 'manual' as const },
+        ]).returning('id').execute()).map(r => r.id) as [number, number, number, number];
+        await suggest(more[0], { songId: other.id, confidence: 0.999 });
+        await suggest(more[1], { songId: known.id, confidence: 0.985 });
+        await suggest(more[2], { songId: known.id, confidence: 0.9999 });
+        await suggest(more[3], { songId: known.id, confidence: 0.985 });
+        await t.db.updateTable('regions').set({ endSeconds: 4150 }).where('id', '=', more[3]).execute();
+        const all = await json<SuggestedRegions>(await send('GET', path), 200);
+        // equally confident: the dated session before the undated one
+        expect(all.suggestions.map(s => s.regionId)).toEqual([more[0], likeKnown, more[3], more[1]]);
+        expect(all.total).toBe(4);
+        expect(all.suggestions[0]).toMatchObject({ sessionId: b, songTitle: 'Song B', stale: false, evidence: { windows: 40, drumsShare: null, tracks: [] } });
+        expect(all.suggestions[2]).toMatchObject({ startSeconds: 4000, endSeconds: 4150, stale: true });
+        expect(all.suggestions[3]).toMatchObject({ sessionId: c, recordedAt: null });
+
+        const page = await json<SuggestedRegions>(await send('GET', `${path}?limit=2&offset=1`), 200);
+        expect(page.suggestions.map(s => s.regionId)).toEqual([likeKnown, more[3]]);
+        expect(page.total).toBe(4);
+        // past the end: nothing, but still the total
+        expect(await json<SuggestedRegions>(await send('GET', `${path}?offset=10`), 200)).toEqual({ total: 4, suggestions: [] });
+        await t.db.deleteFrom('regions').where('id', 'in', more).execute();
+    });
+
     it('moving an unlabelled region marks its suggestion stale and queues its session only', async () => {
         const moved = await json<SessionRegion>(await send('PATCH', `/api/regions/${likeKnown}`, { endSeconds: 310 }), 200);
         expect(moved.suggestion).toMatchObject({ state: 'known', stale: true });
@@ -160,6 +207,8 @@ describe('song suggestions', () => {
         expect(await queued()).toEqual([identifyJob(b), identifyJob(a)].sort((x, y) => x.dedupeKey < y.dedupeKey ? -1 : 1));
         // it can't be accepted twice
         expect((await send('POST', path, { songId: known.id })).status).toBe(404);
+        // and it is no longer a suggestion to review
+        expect(await json<SuggestedRegions>(await send('GET', '/api/suggestions'), 200)).toEqual({ total: 0, suggestions: [] });
     });
 
     it('other changes to the takes queue the sessions that depend on them', async () => {

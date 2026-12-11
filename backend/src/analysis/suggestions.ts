@@ -5,7 +5,7 @@
 // then, only if some are in a group, the other takes of those groups.
 
 import { type Kysely, sql } from 'kysely';
-import type { GroupTake, RegionSuggestion, SuggestionEvidence } from '../api/types.js';
+import type { GroupTake, RegionSuggestion, SuggestedRegion, SuggestedRegions, SuggestionEvidence } from '../api/types.js';
 import type { Database } from '../db/schema.js';
 import { openRegion } from './identify.js';
 
@@ -121,6 +121,53 @@ export async function regionSuggestions(
         });
     }
     return out;
+}
+
+type KnownRow = Omit<SuggestedRegion, 'evidence' | 'recordedAt' | 'computedAt'> & {
+    total: number,
+    // null in the one row that only carries the total (nothing on this page)
+    regionId: number | null,
+    recordedAt: Date | string | null,
+    computedAt: Date | string,
+    windowCount: number,
+    evidence: unknown,
+};
+
+// The open regions of all sessions whose suggestion names a known song, most
+// confident first, a page at a time, and how many there are in all. One query.
+export async function suggestedRegions(
+    db: Kysely<Database>,
+    page: { limit: number, offset: number },
+): Promise<SuggestedRegions> {
+    const { rows } = await sql<KnownRow>`
+        with known as (
+            select s.region_id, r.session_id, ses.folder as session_folder, ses.title as session_title, ses.recorded_at,
+                   r.start_seconds, r.end_seconds, s.song_id, song.title as song_title, s.confidence, s.min_confidence,
+                   s.window_count, s.evidence, s.computed_at,
+                   (s.start_seconds <> r.start_seconds or s.end_seconds <> r.end_seconds) as stale
+              from region_suggestions s
+              join regions r on r.id = s.region_id
+              join sessions ses on ses.id = r.session_id
+              join songs song on song.id = s.song_id
+             where ${openRegion('r')} and ${KNOWN}
+        )
+        select t.total, k.*
+          from (select count(*)::int as total from known) t
+          left join lateral (
+              select * from known
+               order by confidence desc, recorded_at desc nulls last, session_folder desc, start_seconds, region_id
+               limit ${page.limit}::int offset ${page.offset}::int
+          ) k on true`.execute(db);
+    return {
+        total: rows[0]?.total ?? 0,
+        suggestions: rows.flatMap(({ total: _, windowCount, ...r }) => r.regionId === null ? [] : [{
+            ...r,
+            regionId: r.regionId,
+            recordedAt: isoOrNull(r.recordedAt),
+            computedAt: iso(r.computedAt),
+            evidence: toEvidence(r.evidence, windowCount),
+        }]),
+    };
 }
 
 // Every group of unnamed regions with at least two takes, largest first.

@@ -5,13 +5,13 @@ import { Transport } from './Transport.tsx'
 import { Timeline } from './Timeline.tsx'
 
 import { AudioSystem } from '../audio'
-import { Me, createMix, createNote, createRegion, deleteMix, fileUrl, getMixSource, getRegionTempo, getSession, hasRole, listRejectedRegions, listSongs, patchMix, patchRegion, restoreRegion, setSessionGolden } from '../api'
+import { Me, createMix, createNote, createRegion, deleteMix, fileUrl, getMixSource, getRegionTempo, getSession, hasRole, listRejectedRegions, listSongs, patchMix, patchRegion, restoreRegion, setSessionGolden, WRITE_TIMEOUT_MS } from '../api'
 import { floatToTimestring } from '../util'
 import { formatProjectTime } from '../zoom/formatProjectTime'
 
 import './Player.css'
 
-import type { MixData, MixSource, RegionTempo, RejectedRegion, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
+import type { MixData, MixSource, NameGroupResult, RegionTempo, RejectedRegion, SessionDetail, SessionRegion, SessionTrack, Song } from '../../backend/src/api/types'
 import type { ProjectTimeSeconds } from '../zoom/zoom_l12.ts'
 import { TrackListEditor } from './TrackListEditor.tsx'
 import { TrackMeta, isStereoTrackFile } from '../tracks/trackList'
@@ -20,6 +20,7 @@ import { loadPeaks } from '../peaks/loadPeaks'
 import { SessionBrowser } from './SessionBrowser.tsx'
 import { SongBar } from './SongBar.tsx'
 import { formatBpm, isUnreviewed, newRegionBounds, regionAt, regionLabel, upsertRegion, withoutRegion } from '../regions/regions'
+import { withNamed } from '../suggestions/suggestions'
 import { inView, songView } from './timelineMath'
 import { tempoCurve } from '../tempo/tempoCurve'
 import { DEFAULT_CHANNEL, SongMix, defaultMix, fitMix, nextSongMix, regionMixes, sameMix } from '../mix/mix'
@@ -342,6 +343,36 @@ export function Player(props: PlayerProps) {
         }].sort((a, b) => a.startSeconds - b.startSeconds || a.id - b.id));
         if (r.id === selectedRegionId)
             selectRegionId(null);
+    };
+
+    // A suggestion couldn't be accepted because the region isn't what the page
+    // has any more: read it again, and only it. Gone from the session (someone
+    // rejected or deleted it): out of the list, with a line on the timeline bar.
+    const onRefreshRegion = async (id: number) => {
+        const fresh = (await getSession(props.sessionId, WRITE_TIMEOUT_MS)).regions.find(r => r.id === id);
+        if (fresh) {
+            setRegions(rs => upsertRegion(rs, fresh));
+            return fresh;
+        }
+        setSession(s => s && withoutRegion(s, id));
+        if (id === selectedRegionId)
+            selectRegionId(null);
+        setAddRegionError('That region is gone: it was marked not a song, or deleted, meanwhile.');
+        if (canEdit)
+            listRejectedRegions(props.sessionId).then(setRejected, e => console.error('Failed to load rejected regions', e));
+        return undefined;
+    };
+
+    // A group of unnamed takes was named from here: the ones in this session
+    // carry the song at once. Then the regions are read again in the
+    // background, for their take types and for what the takes left out of the
+    // naming are told now; the page doesn't wait for it.
+    const onGroupNamed = (named: NameGroupResult) => {
+        setRegions(rs => withNamed(rs, named, props.me.id, new Date().toISOString()));
+        setSongs(ss => [...ss.filter(s => s.id !== named.song.id), named.song].sort((a, b) => a.title.localeCompare(b.title)));
+        getSession(props.sessionId).then(
+            fresh => setSession(s => s && s.id === fresh.id ? { ...s, regions: fresh.regions } : s),
+            e => console.error('Failed to reload the regions', e));
     };
 
     const onRestoreRegion = async (id: number) => {
@@ -704,6 +735,9 @@ export function Player(props: PlayerProps) {
             {showSongBar &&
                 <SongBar
                     sessionId={session.id}
+                    session={{ sessionFolder: session.folder, sessionTitle: session.title, recordedAt: session.recordedAt }}
+                    onGroupNamed={onGroupNamed}
+                    onRefreshRegion={onRefreshRegion}
                     region={selectedRegion}
                     regions={regions}
                     songs={songs}

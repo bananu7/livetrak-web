@@ -1,7 +1,7 @@
 import { Me, hasRole } from '../api'
 import './AppHeader.css'
 
-export type HeaderPage = 'sessions' | 'songs' | 'upload' | 'jobs';
+export type HeaderPage = 'sessions' | 'songs' | 'review' | 'upload' | 'jobs';
 
 export type AppHeaderProps = {
     me: Me,
@@ -12,7 +12,7 @@ export type AppHeaderProps = {
 const current = (on: boolean) => on ? { 'aria-current': 'page' as const } : {};
 
 // The bar across the top of every page: where you are, what
-// you may do (upload for editors, the worker for admins) and who you are.
+// you may do (reviewing suggestions and upload for editors, the worker for admins) and who you are.
 export function AppHeader({ me, page, onSignOut }: AppHeaderProps) {
     return (
         <header className="appHeader">
@@ -32,6 +32,8 @@ export function AppHeader({ me, page, onSignOut }: AppHeaderProps) {
                 <nav className="tabs" aria-label="Main">
                     <a href="#/" {...current(page === 'sessions')}>Sessions</a>
                     <a href="#/songs" {...current(page === 'songs')}>Songs</a>
+                    {hasRole(me, 'editor') &&
+                        <a href="#/review" title="Song suggestions to accept or refuse" {...current(page === 'review')}>Review</a>}
                 </nav>
                 <div className="spacer" />
                 <div className="actions">

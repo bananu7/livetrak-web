@@ -7,6 +7,7 @@ import { Login } from './components/Login.tsx'
 import { SessionList } from './components/SessionList.tsx'
 import { SongList } from './components/SongList.tsx'
 import { SongPage } from './components/SongPage.tsx'
+import { SuggestionReview } from './components/SuggestionReview.tsx'
 import { Player } from './components/Player.tsx'
 import { Upload } from './components/Upload.tsx'
 import { parseSessionHash, sessionHash } from './sessionLink.ts'
@@ -19,7 +20,7 @@ let audioSystem : AudioSystem|null = null;
 // The page lives in the URL hash (#/session/12, #/upload), so reloading or
 // sharing a link keeps it and the browser's back button returns to the list.
 type Route = { kind: 'list' } | { kind: 'session', id: number, at: number | null } | { kind: 'upload' } | { kind: 'jobs' }
-    | { kind: 'songs' } | { kind: 'song', id: number };
+    | { kind: 'songs' } | { kind: 'song', id: number } | { kind: 'review' };
 
 function routeFromHash(): Route {
     const session = parseSessionHash(window.location.hash);
@@ -30,6 +31,8 @@ function routeFromHash(): Route {
         return { kind: 'song', id: Number(song[1]) };
     if (window.location.hash === '#/songs')
         return { kind: 'songs' };
+    if (window.location.hash === '#/review')
+        return { kind: 'review' };
     if (window.location.hash === '#/upload')
         return { kind: 'upload' };
     if (window.location.hash === '#/admin/jobs')
@@ -126,6 +129,9 @@ function App() {
                 <SongPage key={route.id} songId={route.id} me={me} />
             </>
         );
+    } else if (route.kind === 'review' && hasRole(me, 'editor')) {
+        page = 'review';
+        content = <SuggestionReview />;
     } else if (route.kind === 'jobs' && hasRole(me, 'admin')) {
         page = 'jobs';
         content = <WorkerStatus />;
