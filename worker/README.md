@@ -5,8 +5,9 @@ A Python worker that analyses rehearsal sessions. It takes jobs from the backend
 - **Waveform peaks** for every track. They use BBC audiowaveform's v2 8-bit format and match the old TypeScript peaks worker byte for byte.
 - **Song regions**: it finds the takes in a long recording and proposes them as `auto` regions with a confidence for a person to confirm.
 - **The session beat map**: every beat in the session, tracked once with librosa. A region's tempo is read off it by the backend, so editing a region needs no job.
+- **Song suggestions**: for each region nobody has named yet, the song it sounds like (from the takes people tagged), or the other unnamed regions it repeats. Stored for a person to accept; the worker never names a region itself.
 
-The schema belongs to the backend (`backend/src/db/migrations/0001_initial.ts`), and so does the queue protocol (`backend/src/db/jobs.ts`). `livetrak_worker/db.py` mirrors that SQL, so change the two together.
+The schema belongs to the backend (`backend/src/db/migrations/`), and so does the queue protocol (`backend/src/db/jobs.ts`). `livetrak_worker/db.py` mirrors that SQL, so change the two together.
 
 ## Job: `analyze-session` `{"sessionId": N}`
 
@@ -30,8 +31,58 @@ The backend enqueues this job after an upload, with priority 10. The backfill en
    3. *How.* Each stretch is tracked on its own, start to end, so a tempo is never carried across the silence between songs. Within a stretch, `librosa.beat.beat_track` runs on 60 s chunks that overlap by 10 s; beats are kept from the middle of each chunk and joined in the middle of the overlap, and each chunk's tempo search starts from the previous chunk's tempo. Chunks keep memory flat (5 MB per track decoded, however long the stretch; the pod has 3 GiB) and suit librosa's tracker, which assumes one tempo for its whole input while songs played back to back differ. At a join the two chunks' beats can be out of phase, which is one odd interval a minute at worst.
    4. The result is one `beats` row for the session.
 4. **Completion marker.** The job writes an `analysis-run` row for the session.
+5. **Queues `identify-session`** for the session (priority 5), once everything above is stored. A failed analysis queues nothing.
 
 If a step raises, the job is failed with the error text and retried with backoff (`60 s × attempts`, up to `max_attempts`). A missing track file doesn't fail the job: the track is skipped and listed under `missing` in the `analysis-run` row.
+
+## Job: `identify-session` `{"sessionId": N}`
+
+Stores the session's fingerprints and a song suggestion for each of its open regions (`identify_job.py`). The dedupe key is `identify-session:N`. It is queued:
+
+- by `analyze-session` when it finishes (priority 5);
+- by the backend when a label changes (priority 5, 30 s later, so a burst of edits is one job): for the edited session, and, when a take appeared, changed or went away, for every session that has an open region. Only sessions whose fingerprints are already stored are queued this way, so an edit never starts fingerprinting the archive;
+- by hand: `node dist/cli/identify.js` in the backend (priority 0; see the backend README).
+
+Nothing queues it at startup or in a migration.
+
+1. **Fingerprints.** One `chroma` vector (156 numbers) per 10 s window every 5 s of the pitched mix, over the whole session, not per region. Computed from the audio once and stored as one `session_fingerprints` row; later runs reuse the row while the fingerprint's version, the window parameters and the mixed files (name and size) are the same. Alongside: each window's level, whether it is silent, and each mixed track's own level in it.
+2. **Suggestions.** An *open* region is one that isn't rejected and has no song a person confirmed. For each, `identify.identify_region` (`chroma-knn`, k = 5) votes among the *takes*: the regions a person confirmed with a song, in every session whose fingerprints are stored and current, this session included. An open region is not a take, so it never votes for itself; a take of the same session that overlaps it in time is left out for that region. One `region_suggestions` row per open region replaces the session's previous ones: the best song (null with no takes to compare with, or no windows that aren't silent), the confidence as measured, the three best songs with their scores (the guess first), the evidence below, and the bounds it was computed for.
+3. **Queues `group-unnamed`** (priority -1, 30 s later).
+
+The job never writes to `regions`. A region's song, bounds and confirmation are a person's; `tests/test_identify_job.py` holds that for confirmed, unconfirmed and rejected regions.
+
+**Known or not** is not stored as a verdict. The row has the raw `confidence` and the threshold in force (`min_confidence`); a suggestion counts as a known song when `song_id is not null and confidence >= min_confidence`. The thresholds are named constants in `thresholds.py` (`KNOWN_MIN_CONFIDENCE = 0.984`, `GROUP_MIN_SIMILARITY = 0.973`, `THRESHOLDS_VERSION = 1`), overridable with `IDENTIFY_MIN_CONFIDENCE` and `GROUP_MIN_SIMILARITY`. Both were chosen on the three sessions they were scored on, so expect them to move; since the raw confidence is stored, moving the first needs no audio (the next run of the job rewrites the rows).
+
+**A known song is a suggestion and no more.** The confidence says the region is harmonically close to takes of that song, not that it is a take: on the local truth, four of five unlabelled proposals that scored like takes (0.987 to 0.990) were the band talking a part through, playing around the riff, one guitar alone, and a jam. So each suggestion stores `evidence`, cheap to compute and enough to tell those apart later without the audio:
+
+| field | |
+|---|---|
+| `windows` | windows of the region that aren't silent |
+| `voteShare` | share of the windows' votes that the guessed song got |
+| `windowShare` | share of the windows whose own best song is the guessed one |
+| `drumsShare` | share of the region inside the beat map's playing stretches, i.e. where the drums play; null with no beat map, or one not tracked on drum tracks |
+| `tracks` | per mixed file: `levelDb` (median of the track's level over the region's windows), `loudDb` (90th percentile of the same over the session), `active` (within 12 dB of it) |
+| `pitchedActive`, `pitchedTotal` | how many of those tracks are active |
+
+No rule is built on it. Measured leave-one-session-out on that truth (62 takes, 15 unlabelled proposals, 6 of which score at or above 0.984):
+
+| rule | takes kept (of 62) | high-confidence non-takes kept (of 6) |
+|---|---|---|
+| none | 62 | 6 |
+| drums over at least 30% | 62 | 5 |
+| 50% | 61 | 5 |
+| 70% | 59 | 4 |
+| 90% | 51 | 1 |
+
+Only the lone guitar (no drums at all, 2 of 6 pitched tracks active) separates for free; the jam has drums throughout, and takes themselves go down to drums over half the region. Requiring two active pitched tracks as well removes one more non-take and one take. It is evidence for a person, shown next to the suggestion, and for a later rule with more sessions behind it.
+
+**Order of runs.** The job gives up its dedupe key before it reads anything, so a label that changes while it runs queues a new job rather than being missed. Each row carries the time its takes were read (`training_as_of`); of two runs over the same session, the one that read later wins whichever finishes last. A region or song deleted during the run is skipped.
+
+## Job: `group-unnamed` `{}`
+
+One global job (dedupe key `group-unnamed`): every open region whose suggestion is not a known song, in all sessions, is clustered by `grouping.set_similarity` (average linkage, `GROUP_MIN_SIMILARITY`). Clusters of two or more get a number in `region_suggestions.group_id`; the rest get null. It reads stored fingerprints only, never audio.
+
+The whole grouping is recomputed each time rather than patched, because average linkage has no local update and the input is small (unnamed regions only). To keep the numbers steady, a cluster keeps the id most of its members had before; when two clusters claim the same id, the one with more of its old members keeps it; new clusters draw from the sequence `region_group_ids`, so a number is never reused. An id is therefore stable while a group's membership mostly is, which is what a link in the player needs; it is not a permanent name. Naming a group (in the backend) turns its regions into takes, and they leave the grouping on the next run.
 
 ## Region tempo
 
@@ -48,8 +99,12 @@ Sessions analysed before the beat map have a `tempo` row per region instead (`{"
 | `regions` | `source='auto'` | `start_seconds`, `end_seconds`, `confidence` 0..1 |
 | `analysis` | `kind='beats'`, session only | `{"beats": [seconds from session start, ascending], "stretches": [[start, end], …], "tracks": [files tracked on], "algorithm"}` |
 | `analysis` | `kind='analysis-run'`, session only | `{"version": 3, "regions", "tracks", "beats", "seconds"[, "missing"]}` |
+| `session_fingerprints` | one per session and `kind` (`chroma`) | `version`, `params` (window parameters), `source` (mixed files: name, size), `dimensions`, `window_count`, and four packed little-endian arrays: `vectors` (float32, windows × dimensions), `level_db` (float32 per window), `valid` (one byte per window: not silent), `track_level_db` (float32, windows × files) |
+| `region_suggestions` | one per open region | `song_id` or null, `confidence`, `min_confidence`, `candidates` (`[{"songId", "score"}]`, best first, the guess included), `window_count`, `evidence`, `start_seconds`, `end_seconds` (the bounds it was computed for), `group_id`, `grouped_at`, `identifier`, `identifier_version`, `thresholds_version`, `training_as_of`, `computed_at` |
 
 `analysis` rows are upserted on `(kind, session_id, track_id, region_id)`; that unique constraint has NULLS NOT DISTINCT. Each step's `version` constant is in `jobs.py`; bump it when an algorithm changes.
+
+Fingerprints are one row per session, packed, rather than one pgvector row per window: every reader wants a whole session at once (the vote and the set similarity are numpy over all its windows), nothing ranks windows in SQL, and the bytes are the float32 values exactly. A 2.5 h session is about 1,800 windows: 1.1 MB of vectors in one row (0.45 MB per session hour, plus 4 bytes per window and mixed file for the levels), against 1,800 rows and their index. There is no vector index; at this size a full scan in numpy takes milliseconds. Bumping `ChromaFingerprint.version` or changing the window parameters makes every stored row stale: each session is fingerprinted again from the audio the next time its job runs, and until then its takes don't vote.
 
 On a re-run, the worker deletes only the session's auto regions that nobody has confirmed, tagged with a song, or attached a mix or note to: `source='auto' AND confirmed_at IS NULL AND song_id IS NULL`, and no row in `mixes` or `notes` points at it. The worker then inserts the new proposals, skipping any that overlap a region that remains (manual or confirmed).
 
@@ -127,7 +182,7 @@ Without `--truth`, the truth is read from `DATABASE_URL` on each run (still read
 | `--param KEY=VALUE` | override a field of `segment.Params`; repeatable |
 | `--cache-dir DIR`, `--no-cache` | feature cache; default `$XDG_CACHE_HOME/livetrak-worker/features` (`~/.cache/...`) |
 | `--full` | run the whole job in memory (peaks and beat map too, no cache): slow, same regions |
-| `--identifier NAME` | score a song identifier: `chroma-knn`, `chroma-centroid`, `chroma-ki-knn`, `mfcc-knn`, `clap-knn`, `clap-centroid` |
+| `--identifier NAME` | score a song identifier: `chroma-knn`, `chroma-centroid`, `chroma-ki-knn`, `mfcc-knn`, `clap-knn`, `clap-centroid`; `chroma-knn-stored` is `chroma-knn` through the job (fingerprints packed, stored and read back, suggestions written by the job, in an in-memory store) and must score the same |
 | `--out FILE`, `--results-dir DIR` | results JSON; default a timestamped file in `eval-results/` |
 | `--compare A B` | compare two results files and stop |
 
@@ -200,7 +255,7 @@ An identifier implements `evaluate.SongIdentifier` (`fit(training_sessions, sess
 
 ## Song identification: fingerprints, identifiers, grouping
 
-The first slice of song identification: which fingerprint and which voting rule recognise a song from the takes of it that people tagged in earlier sessions, measured by the harness. Nothing here runs in the job yet and nothing is stored; the modules are what the next slice (stored window embeddings, a background `identify-session` job) will call.
+The first slice of song identification: which fingerprint and which voting rule recognise a song from the takes of it that people tagged in earlier sessions, measured by the harness. The `identify-session` job above runs the choice it ends on (`chroma`, `knn`) and stores the result; the rest stays for the comparison.
 
 | module | |
 |---|---|
@@ -209,6 +264,7 @@ The first slice of song identification: which fingerprint and which voting rule 
 | `identify.py` | Nearest-neighbour and centroid voting over the windows; the identifiers registered with the harness. |
 | `grouping.py` | Grouping regions that are takes of the same song without knowing the song. |
 | `identify_report.py` | The comparison: every table below. |
+| `identify_job.py`, `thresholds.py` | The jobs, and the two thresholds they use. |
 
 ### Window features
 
@@ -392,6 +448,8 @@ Three sessions by one band in one room. Ten songs, five of which can be tested a
 | `POLL_SECONDS` | 5 | sleep when the queue is empty |
 | `LOCK_TIMEOUT_SECONDS` | 3600 | running jobs locked longer than this are requeued (their worker died) |
 | `LOG_LEVEL` | INFO | |
+| `IDENTIFY_MIN_CONFIDENCE` | 0.984 | a suggestion at or above this is a known song (`thresholds.py`) |
+| `GROUP_MIN_SIMILARITY` | 0.973 | unnamed regions at least this similar are one group |
 
 The session volume can be mounted read-only. ffmpeg must be on `PATH`.
 
@@ -435,9 +493,11 @@ The tests need ffmpeg but no database; the pipeline tests use an in-memory `Fake
 - `test_main.py`: job outcome → complete, fail or release.
 - `test_evaluate.py`: the evaluation harness: every metric count on hand-built regions, the truth file round trip, the database loader issuing only SELECTs (against a fake connection), the recording store, feature cache hits and invalidation, whole runs, the command line and the comparison by region source on synthetic envelopes, and one run on the encoded session of `test_pipeline.py` (segmentation step and whole job giving the same regions).
 - `test_identify.py`: window features, fingerprints, identifiers and grouping on synthetic audio (chord loops written to wav files): the mix leaving out the aux input, silent windows skipped, the window cache, two loops told apart, a noisy take matched, a transposed take matched by the key-invariant chroma, "unknown" below the threshold, window labels changing where the song does, the identifiers through the harness and its command line, clustering and its scores, the comparison report end to end. For CLAP: the input features against librosa's mel spectrogram, the padding, and the model file's size and hash check refusing a wrong file. Nothing needs the model or the network; the one test that runs the model is skipped when the file is absent.
+- `test_identify_job.py`: the two jobs on synthetic audio against an in-memory store: the stored fingerprints equal to the computed ones and reused on the next run, recomputed when a file or the version changes; a suggestion per open region equal to the in-memory identifier's; confirmed, unconfirmed and rejected regions left exactly as they were; a region never voting for itself; the evidence; the threshold stored with the raw confidence; an older run not overwriting a newer one; group numbers kept when membership shifts; and the stored identifier through the harness.
 - `test_tune.py`: the parameter search on synthetic envelopes: grid and random candidates, a missed song ruling a candidate out, ties keeping the baseline, leave-one-session-out choosing per fold and showing a choice that fails on the session left out, and the command line.
 
 ## Not done yet (extension points)
 
-- **Storing window embeddings and identifying in the job.** The fingerprints and identifiers exist and are measured ("Song identification" above); nothing stores them yet. Next: chroma windows into `embeddings` per session time window (not per region, so a region's song guess is a read, like its tempo), and a background `identify-session` job that stores suggestions. Register new job types in `jobs.HANDLERS`.
+- **Showing suggestions.** They are stored and served by the backend (`SessionRegion.suggestion`); the player doesn't show them yet.
+- **Telling a take from playing around a song.** The evidence is stored; no rule uses it (see `identify-session` above).
 - **Tagging review queue.** It belongs in the backend and player; it only needs `regions.confidence`, which this worker already writes.

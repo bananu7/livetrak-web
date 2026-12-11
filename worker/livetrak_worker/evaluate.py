@@ -346,6 +346,10 @@ class RecordingStore:
     def heartbeat(self) -> None:
         self.heartbeats += 1
 
+    def enqueue(self, type_: str, payload: dict[str, Any], *, dedupe_key: str, priority: int = 0,
+                delay_seconds: float = 0.0) -> bool:
+        return False  # nothing is queued from a harness run
+
 
 # --- feature cache -------------------------------------------------------------------
 
@@ -1087,6 +1091,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from . import identify as window_identifiers
 
         window_identifiers.register(None if args.no_cache else (args.cache_dir or default_cache_dir()))
+        # the same through the identify-session job and its stored fingerprints
+        from . import identify_job
+
+        identify_job.register()
     if args.identifier and args.identifier not in IDENTIFIERS:
         raise SystemExit(f"--identifier {args.identifier!r}: none registered by that name"
                          f" (registered: {', '.join(IDENTIFIERS) or 'none yet'})")

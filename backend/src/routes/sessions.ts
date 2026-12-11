@@ -3,6 +3,7 @@
 
 import { regionBpm, regionTempo } from '../analysis/beats.js';
 import { isDrumTrack } from '../analysis/drums.js';
+import { regionSuggestions } from '../analysis/suggestions.js';
 import { sql } from 'kysely';
 import type {
     ApiError, SessionDetail, SessionMarker, SessionMix, SessionNote, SessionSummary, SessionTrack,
@@ -96,7 +97,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
         if (!session)
             return c.json(notFound(), 404);
 
-        const [tracks, markers, regions, notes, mixes, folderPath] = await Promise.all([
+        const [tracks, markers, regions, notes, mixes, folderPath, suggestions] = await Promise.all([
             db.selectFrom('tracks')
                 .select(['id', 'file', 'channel', 'channelCount', 'name', 'position'])
                 .select(eb => eb.exists(eb.selectFrom('analysis').select('analysis.id')
@@ -138,6 +139,8 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
                 .orderBy('mixes.id', 'desc')
                 .execute(),
             resolveSessionFolder(sessionRoot, session.folder),
+            // the worker's stored song suggestions: read for the whole session at once
+            regionSuggestions(db, { sessionId: id }),
         ]);
 
         const body: SessionDetail = {
@@ -148,7 +151,7 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
             goldenAt: iso(session.goldenAt),
             tracks: tracks.map((t): SessionTrack => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null, drums: isDrumTrack(t.name) })),
             markers: markers satisfies SessionMarker[],
-            regions: regions.map(toSessionRegion),
+            regions: regions.map(r => toSessionRegion(r, suggestions.get(r.id) ?? null)),
             notes: notes.map((n): SessionNote => ({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt) })),
             mixes: mixes.map((m): SessionMix => ({ ...m, createdAt: iso(m.createdAt), updatedAt: iso(m.updatedAt) })),
             files: folderPath ? await listServableFiles(folderPath) : [],

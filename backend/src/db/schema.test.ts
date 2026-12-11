@@ -1,6 +1,7 @@
 import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, createUnmigratedTestDb } from '../test/db.js';
+import { Migrator } from 'kysely/migration';
 import { migrateDown, migrateToLatest } from './migrate.js';
 import { migrations } from './migrations/index.js';
 import type { Database } from './schema.js';
@@ -22,7 +23,11 @@ const EXPECTED: Record<string, string[]> = {
     notes: ['id', 'session_id', 'region_id', 'at_seconds', 'author_id', 'body', 'created_at', 'updated_at'],
     mixes: ['id', 'session_id', 'name', 'author_id', 'song_id', 'region_id', 'data', 'data_version', 'created_at', 'updated_at', 'at_seconds'],
     analysis: ['id', 'session_id', 'track_id', 'region_id', 'kind', 'version', 'data', 'blob', 'created_at'],
-    embeddings: ['id', 'region_id', 'model', 'window_start_seconds', 'window_end_seconds', 'embedding', 'created_at'],
+    session_fingerprints: ['session_id', 'kind', 'version', 'params', 'source', 'dimensions', 'window_count', 'vectors',
+        'level_db', 'valid', 'track_level_db', 'seconds', 'computed_at'],
+    region_suggestions: ['region_id', 'song_id', 'confidence', 'min_confidence', 'candidates', 'window_count', 'evidence',
+        'start_seconds', 'end_seconds', 'group_id', 'grouped_at', 'identifier', 'identifier_version',
+        'thresholds_version', 'training_as_of', 'computed_at'],
     jobs: ['id', 'type', 'payload', 'status', 'priority', 'attempts', 'max_attempts', 'run_after', 'dedupe_key', 'locked_by', 'locked_at', 'last_error', 'created_at', 'updated_at', 'finished_at'],
     uploads: ['id', 'folder', 'created_by', 'status', 'session_id', 'created_at', 'updated_at', 'finished_at'],
     upload_files: ['id', 'upload_id', 'name', 'size', 'received', 'updated_at'],
@@ -55,6 +60,45 @@ describe('migrations', () => {
                 expect(await migrateDown(db)).toEqual([`reverted ${name}`]);
             expect(await columns(db)).toEqual({});
             expect(await migrateToLatest(db)).toEqual(all);
+        } finally {
+            await db.destroy();
+        }
+    });
+});
+
+describe('migration 0009 (song suggestions)', () => {
+    const before = '0008_song_original_bpm';
+    const count = async (db: Kysely<Database>, table: string) =>
+        Number((await sql<{ n: string }>`select count(*) as n from ${sql.table(table)}`.execute(db)).rows[0]!.n);
+
+    it('drops the empty embeddings table and starts no job', { timeout: 30_000 }, async () => {
+        const db = await createUnmigratedTestDb();
+        try {
+            await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateTo(before);
+            expect(await count(db, 'embeddings')).toBe(0);
+            expect(await migrateToLatest(db)).toEqual(['applied 0009_song_suggestions']);
+            expect(Object.keys(await columns(db))).not.toContain('embeddings');
+            expect(await count(db, 'jobs')).toBe(0);
+        } finally {
+            await db.destroy();
+        }
+    });
+
+    it('refuses, and changes nothing, if embeddings has rows', { timeout: 30_000 }, async () => {
+        const db = await createUnmigratedTestDb();
+        try {
+            await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateTo(before);
+            await sql`insert into sessions (folder) values ('260101_100000')`.execute(db);
+            await sql`insert into regions (session_id, start_seconds, end_seconds, source)
+                      select id, 0, 30, 'auto' from sessions`.execute(db);
+            await sql`insert into embeddings (region_id, model, window_start_seconds, window_end_seconds, embedding)
+                      select id, 'test', 0, 10, '[1,0,0]' from regions`.execute(db);
+            await expect(migrateToLatest(db)).rejects.toThrow(/0009_song_suggestions failed: embeddings has 1 row\(s\): refusing to drop it/);
+            expect(await count(db, 'embeddings')).toBe(1);
+            expect(Object.keys(await columns(db))).not.toContain('session_fingerprints');
+            // with the rows dealt with, it applies
+            await sql`delete from embeddings`.execute(db);
+            expect(await migrateToLatest(db)).toEqual(['applied 0009_song_suggestions']);
         } finally {
             await db.destroy();
         }
@@ -142,19 +186,48 @@ describe('schema', () => {
         expect(rows[1]).toMatchObject({ trackId: null, data: { n: 1 } });
     });
 
-    it('stores embeddings and ranks them by cosine distance', async () => {
+    it('stores fingerprints per session and a suggestion per region', async () => {
         const s = await db.insertInto('sessions').values({ folder: '261115_105433', recordedAt: null, title: null }).returning('id').executeTakeFirstOrThrow();
         const r = await db.insertInto('regions')
             .values({ sessionId: s.id, startSeconds: 0, endSeconds: 30, songId: null, source: 'auto', confidence: null, confirmedBy: null, confirmedAt: null })
             .returning('id').executeTakeFirstOrThrow();
-        await db.insertInto('embeddings').values([
-            { regionId: r.id, model: 'test', windowStartSeconds: 0, windowEndSeconds: 10, embedding: '[1,0,0]' },
-            { regionId: r.id, model: 'test', windowStartSeconds: 5, windowEndSeconds: 15, embedding: '[0,1,0]' },
-        ]).execute();
-        const nearest = await db.selectFrom('embeddings')
-            .select(['windowStartSeconds', sql<number>`embedding <=> '[0.9,0.1,0]'`.as('distance')])
-            .orderBy('distance')
-            .execute();
-        expect(nearest.map(n => n.windowStartSeconds)).toEqual([0, 5]);
+        const song = await db.insertInto('songs').values({ title: 'Song B', notes: null }).returning('id').executeTakeFirstOrThrow();
+
+        // two windows of three numbers, one mixed file
+        const fingerprints = (vectors: Float32Array) => db.insertInto('sessionFingerprints').values({
+            sessionId: s.id, kind: 'chroma', version: 1,
+            params: JSON.stringify({ windowSeconds: 10, hopSeconds: 5 }), source: JSON.stringify([{ file: 'TRACK04.m4a', size: 1 }]),
+            dimensions: 3, windowCount: 2,
+            vectors: new Uint8Array(vectors.buffer), levelDb: new Uint8Array(8), valid: new Uint8Array([1, 0]),
+            trackLevelDb: new Uint8Array(8), seconds: 1.5,
+        }).execute();
+        // the blobs must have the size the counts say
+        await expect(fingerprints(new Float32Array(5))).rejects.toThrow();
+        await fingerprints(new Float32Array([1, 0, 0, 0, 0, 0]));
+        await expect(fingerprints(new Float32Array(6))).rejects.toThrow(); // one row per session and kind
+        const stored = await db.selectFrom('sessionFingerprints').selectAll().executeTakeFirstOrThrow();
+        expect(Array.from(new Float32Array(new Uint8Array(stored.vectors).buffer))).toEqual([1, 0, 0, 0, 0, 0]);
+        expect(stored.params).toEqual({ windowSeconds: 10, hopSeconds: 5 });
+
+        await db.insertInto('regionSuggestions').values({
+            regionId: r.id, songId: song.id, confidence: 0.99, minConfidence: 0.984,
+            candidates: JSON.stringify([{ songId: song.id, score: 0.8 }]), windowCount: 4,
+            startSeconds: 0, endSeconds: 30, groupId: null, groupedAt: null,
+            identifier: 'chroma-knn', identifierVersion: 1, thresholdsVersion: 1, trainingAsOf: new Date(),
+        }).execute();
+        await expect(db.insertInto('regionSuggestions').values({
+            regionId: r.id, songId: null, confidence: 1.5, minConfidence: 0.984, windowCount: 0,
+            startSeconds: 0, endSeconds: 30, groupId: null, groupedAt: null,
+            identifier: 'chroma-knn', identifierVersion: 1, thresholdsVersion: 1, trainingAsOf: new Date(),
+        }).execute()).rejects.toThrow();
+        // a deleted song is no guess; a deleted region has no suggestion; a deleted session no fingerprints
+        await db.deleteFrom('songs').where('id', '=', song.id).execute();
+        expect(await db.selectFrom('regionSuggestions').select(['songId', 'evidence']).execute()).toEqual([{ songId: null, evidence: {} }]);
+        await db.deleteFrom('sessions').where('id', '=', s.id).execute();
+        expect(await db.selectFrom('regionSuggestions').selectAll().execute()).toEqual([]);
+        expect(await db.selectFrom('sessionFingerprints').select('kind').execute()).toEqual([]);
+        // group numbers come from a sequence
+        const { rows } = await sql<{ a: number, b: number }>`select nextval('region_group_ids')::int as a, nextval('region_group_ids')::int as b`.execute(db);
+        expect(rows[0]!.b).toBe(rows[0]!.a + 1);
     });
 });

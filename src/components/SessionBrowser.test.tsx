@@ -5,7 +5,7 @@ import { SessionBrowser, SessionBrowserProps } from './SessionBrowser';
 
 const region = (id: number, confirmedAt: string | null): SessionRegion => ({
     id, startSeconds: id * 100, endSeconds: id * 100 + 60, songId: null, songTitle: null, source: 'auto',
-    confidence: null, confirmedBy: confirmedAt && 'u', confirmedAt, bpm: null, takeType: null,
+    confidence: null, confirmedBy: confirmedAt && 'u', confirmedAt, bpm: null, takeType: null, suggestion: null,
 });
 
 const props: SessionBrowserProps = {

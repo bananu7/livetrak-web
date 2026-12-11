@@ -13,7 +13,8 @@ import type {
 } from '../api/types.js';
 import { NEW_SESSION_PRIORITY, queueSessionAnalysis } from '../analysis/backfill.js';
 import { drumTrackIds, isDrumTrack } from '../analysis/drums.js';
-import { regionQuery, toSessionRegion } from '../db/regions.js';
+import { isTake, queueIdentifyAfterEdit } from '../analysis/identify.js';
+import { getSessionRegion } from '../db/regions.js';
 import { getSong, songQuery, toSong } from '../db/songs.js';
 import type { Database } from '../db/schema.js';
 import { type AppEnv, currentUser, hasRole, requireRole, type RouteModule } from '../http.js';
@@ -214,10 +215,15 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
         const id = parseId(c.req.param('id'));
         if (id === null)
             return bad(c, 'invalid song id');
+        // its takes stop being takes: every suggestion may change
+        const hadTakes = await db.selectFrom('regions').select('id')
+            .where('songId', '=', id).where('confirmedAt', 'is not', null).limit(1).executeTakeFirst();
         const row = await db.deleteFrom('songs').where('id', '=', id).returning('coverFile').executeTakeFirst();
         if (!row)
             return notFound(c);
         await removeCover(coversDir, row.coverFile);
+        if (hadTakes)
+            await queueIdentifyAfterEdit(db, { sessionId: null, takesChanged: true });
         return c.body(null, 204);
     });
 
@@ -249,6 +255,8 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
             })
             .returning('id')
             .executeTakeFirstOrThrow();
+        // with a song it is a new take; without, a region to suggest a song for
+        await queueIdentifyAfterEdit(db, { sessionId, takesChanged: songId !== null });
         return c.json(await region(db, row.id), 201);
     });
 
@@ -269,7 +277,8 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
             return bad(c, f.errors);
 
         // a rejected region is gone as far as edits go: restore it first
-        const current = await db.selectFrom('regions').select(['startSeconds', 'endSeconds'])
+        const current = await db.selectFrom('regions')
+            .select(['sessionId', 'startSeconds', 'endSeconds', 'songId', 'confirmedAt'])
             .where('id', '=', id).where('rejectedAt', 'is', null).executeTakeFirst();
         if (!current)
             return notFound(c);
@@ -292,6 +301,19 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
             })
             .where('id', '=', id)
             .execute();
+        // Song suggestions follow (analysis/identify.ts): everywhere if this
+        // changed a take (a confirmed region with a song: what a song is known
+        // by), in this session if an unlabelled region moved.
+        const after = {
+            songId: songId !== undefined ? songId : current.songId,
+            confirmedAt: confirmed === undefined ? current.confirmedAt : confirmed ? true : null,
+        };
+        const moved = (startSeconds ?? current.startSeconds) !== current.startSeconds
+            || (endSeconds ?? current.endSeconds) !== current.endSeconds;
+        const takesChanged = isTake(current) !== isTake(after)
+            || (isTake(after) && (moved || after.songId !== current.songId));
+        if (takesChanged || moved)
+            await queueIdentifyAfterEdit(db, { sessionId: current.sessionId, takesChanged });
         return c.json(await region(db, id));
     });
 
@@ -302,8 +324,13 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
         const id = parseId(c.req.param('id'));
         if (id === null)
             return bad(c, 'invalid region id');
-        const r = await db.deleteFrom('regions').where('id', '=', id).executeTakeFirst();
-        return r.numDeletedRows > 0n ? c.body(null, 204) : notFound(c);
+        const r = await db.deleteFrom('regions').where('id', '=', id)
+            .returning(['sessionId', 'songId', 'confirmedAt', 'rejectedAt']).executeTakeFirst();
+        if (!r)
+            return notFound(c);
+        if (isTake(r))
+            await queueIdentifyAfterEdit(db, { sessionId: r.sessionId, takesChanged: true });
+        return c.body(null, 204);
     });
 
     // "Not a song" (a jam, noodling, talking, tuning): the region disappears
@@ -318,19 +345,26 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
             return bad(c, 'invalid region id');
         const user = currentUser(c);
         const found = await db.transaction().execute(async trx => {
+            const before = await trx.selectFrom('regions').select(['sessionId', 'songId', 'confirmedAt'])
+                .where('id', '=', id).where('rejectedAt', 'is', null).forUpdate().executeTakeFirst();
             const row = await trx.updateTable('regions')
                 .set({ rejectedAt: new Date(), rejectedBy: user.id, songId: null, updatedAt: new Date() })
                 .where('id', '=', id)
                 .where('rejectedAt', 'is', null)
                 .returning('id')
                 .executeTakeFirst();
-            if (!row)
+            if (!row || !before)
                 return false;
             await trx.updateTable('mixes').set({ regionId: null, updatedAt: new Date() }).where('regionId', '=', id).execute();
             await trx.updateTable('notes').set({ regionId: null, updatedAt: new Date() }).where('regionId', '=', id).execute();
-            return true;
+            return before;
         });
-        return found ? c.body(null, 204) : notFound(c);
+        if (!found)
+            return notFound(c);
+        // a take that turned out not to be one no longer speaks for its song
+        if (isTake(found))
+            await queueIdentifyAfterEdit(db, { sessionId: found.sessionId, takesChanged: true });
+        return c.body(null, 204);
     });
 
     // Back to an ordinary, unlabelled region, confirmed by whoever restored it
@@ -343,10 +377,12 @@ export const editRoutes: RouteModule = (app, { db, coversDir }) => {
             .set({ rejectedAt: null, rejectedBy: null, confirmedBy: currentUser(c).id, confirmedAt: new Date(), updatedAt: new Date() })
             .where('id', '=', id)
             .where('rejectedAt', 'is not', null)
-            .returning('id')
+            .returning(['id', 'sessionId'])
             .executeTakeFirst();
         if (!row)
             return notFound(c);
+        // an unlabelled region again: one to suggest a song for
+        await queueIdentifyAfterEdit(db, { sessionId: row.sessionId, takesChanged: false });
         return c.json(await region(db, id));
     });
 
@@ -765,8 +801,8 @@ async function sessionTracks(db: Kysely<Database>, sessionId: number): Promise<S
     return rows.map(t => ({ ...t, hasPeaks: Boolean(t.hasPeaks), hidden: t.position === null, drums: isDrumTrack(t.name) }));
 }
 
-async function region(db: Kysely<Database>, id: number): Promise<SessionRegion> {
-    return toSessionRegion(await regionQuery(db).where('regions.id', '=', id).executeTakeFirstOrThrow());
+function region(db: Kysely<Database>, id: number): Promise<SessionRegion> {
+    return getSessionRegion(db, id);
 }
 
 async function note(db: Kysely<Database>, id: number): Promise<SessionNote> {

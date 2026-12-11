@@ -293,4 +293,22 @@ def test_without_drum_tracks_the_beat_map_uses_every_track(session_root: Path) -
 
 
 def test_no_handler_for_region_tempo() -> None:
-    assert sorted(jobs.HANDLERS) == ["analyze-session"]
+    assert "tempo" not in " ".join(jobs.HANDLERS)
+
+
+def test_analysis_done_queues_the_sessions_identification(monkeypatch: pytest.MonkeyPatch) -> None:
+    from livetrak_worker.db import Job
+
+    store = FakeStore()
+    monkeypatch.setattr(jobs, "analyze_session", lambda ctx, session_id: {"regions": 2})
+    ctx = jobs.Context(store=store, session_root=Path("."))
+    assert jobs.handle_analyze_session(ctx, Job(1, "analyze-session", {"sessionId": SID}, 1, 3)) == {"regions": 2}
+    assert store.jobs == [{"type": "identify-session", "payload": {"sessionId": SID},
+                           "dedupe_key": f"identify-session:{SID}", "priority": 5, "delay_seconds": 0.0}]
+    # a failed analysis queues nothing
+    def boom(ctx: jobs.Context, session_id: int) -> dict:
+        raise RuntimeError("no")
+    monkeypatch.setattr(jobs, "analyze_session", boom)
+    with pytest.raises(RuntimeError):
+        jobs.handle_analyze_session(ctx, Job(1, "analyze-session", {"sessionId": SID}, 1, 3))
+    assert len(store.jobs) == 1

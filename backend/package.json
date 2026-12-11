@@ -14,7 +14,8 @@
     "start": "node dist/main.js",
     "users": "node dist/cli/users.js",
     "import": "node dist/cli/import.js",
-    "analyze": "node dist/cli/analyze.js"
+    "analyze": "node dist/cli/analyze.js",
+    "identify": "node dist/cli/identify.js"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",

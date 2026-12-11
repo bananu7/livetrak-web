@@ -1,4 +1,5 @@
-"""Job handler: `analyze-session`.
+"""Job handlers. `analyze-session` is here; `identify-session` and
+`group-unnamed` are in identify_job.py and registered at the bottom.
 
 analyze-session {"sessionId": N} is enqueued by the backend after an upload
 (priority 10) and by the backfill (priority 0). It is idempotent: every
@@ -17,9 +18,10 @@ peaks before the beats are done):
     editing a region needs no job;
  4. an `analysis-run` row marking the session done.
 
+When it is done, the handler queues `identify-session` for the session: the
+regions are new, so their song suggestions are too.
+
 Extension points (TODO, out of scope for now):
- - window embeddings across the session (CLAP / OpenL3) into `embeddings`,
-   then song identification against confirmed regions (regions.song_id);
  - the tagging review queue (low-confidence regions first) lives in the
    backend/player and only needs regions.confidence, written here.
 """
@@ -41,6 +43,7 @@ from .audio import Interrupted
 from .db import Job, Store, Track
 from .features import FRAME_SECONDS, TrackFeatures, analyse_track
 from .peaks import encode_dat
+from .thresholds import Thresholds
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +54,10 @@ BEATS_VERSION = 1
 # 3: the session beat map replaces a tempo row per region
 RUN_VERSION = 3
 
+# identify-session: above the archive backfill of analyze-session (0), below a
+# fresh upload's analysis (10)
+IDENTIFY_PRIORITY = 5
+
 
 @dataclass
 class Context:
@@ -60,6 +67,8 @@ class Context:
     segment_params: seg.Params = field(default_factory=seg.Params)
     beat_chunk_seconds: float = tempo_mod.CHUNK_SECONDS
     beat_overlap_seconds: float = tempo_mod.OVERLAP_SECONDS
+    # song identification (identify_job.py)
+    thresholds: Thresholds = field(default_factory=Thresholds)
 
     def checkpoint(self) -> None:
         """Between units of work: stop if asked, and keep the job lock fresh."""
@@ -184,7 +193,29 @@ def handle_analyze_session(ctx: Context, job: Job) -> dict[str, Any]:
     session_id = job.payload.get("sessionId")
     if not isinstance(session_id, int):
         raise ValueError(f"bad payload {job.payload!r}: want {{\"sessionId\": int}}")
-    return analyze_session(ctx, session_id)
+    summary = analyze_session(ctx, session_id)
+    # the same key and priority as the backend's (backend/src/analysis/identify.ts)
+    ctx.store.enqueue("identify-session", {"sessionId": session_id},
+                      dedupe_key=f"identify-session:{session_id}", priority=IDENTIFY_PRIORITY)
+    return summary
+
+
+# identify_job is imported when a job runs, not here: it imports identify,
+# which imports evaluate, which imports this module.
+
+def handle_identify_session(ctx: Context, job: Job) -> dict[str, Any]:
+    from .identify_job import identify_session
+
+    session_id = job.payload.get("sessionId")
+    if not isinstance(session_id, int):
+        raise ValueError(f"bad payload {job.payload!r}: want {{\"sessionId\": int}}")
+    return identify_session(ctx, session_id)
+
+
+def handle_group_unnamed(ctx: Context, job: Job) -> dict[str, Any]:
+    from .identify_job import group_unnamed
+
+    return group_unnamed(ctx)
 
 
 Handler = Callable[[Context, Job], dict[str, Any]]
@@ -192,4 +223,6 @@ Handler = Callable[[Context, Job], dict[str, Any]]
 # job type -> handler. The worker claims only these types.
 HANDLERS: dict[str, Handler] = {
     "analyze-session": handle_analyze_session,
+    "identify-session": handle_identify_session,
+    "group-unnamed": handle_group_unnamed,
 }

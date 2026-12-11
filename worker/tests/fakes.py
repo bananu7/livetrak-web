@@ -34,6 +34,8 @@ class FakeStore:
     # (kind, session_id, track_id, region_id) -> row, like the unique constraint
     analysis: dict[tuple[str, int, int | None, int | None], dict[str, Any]] = field(default_factory=dict)
     heartbeats: int = 0
+    # what the job asked to queue
+    jobs: list[dict[str, Any]] = field(default_factory=list)
     _next_id: int = 1
 
     def get_session(self, session_id: int) -> Session | None:
@@ -73,6 +75,12 @@ class FakeStore:
 
     def heartbeat(self) -> None:
         self.heartbeats += 1
+
+    def enqueue(self, type_: str, payload: dict[str, Any], *, dedupe_key: str, priority: int = 0,
+                delay_seconds: float = 0.0) -> bool:
+        self.jobs.append({"type": type_, "payload": payload, "dedupe_key": dedupe_key, "priority": priority,
+                          "delay_seconds": delay_seconds})
+        return True
 
     def _new_id(self) -> int:
         self._next_id += 1

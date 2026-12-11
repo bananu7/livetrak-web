@@ -23,7 +23,7 @@ similarity between their members is at least `threshold`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
@@ -40,11 +40,14 @@ def mean_similarity(regions: Sequence[np.ndarray]) -> np.ndarray:
     return v @ v.T
 
 
-def set_similarity(regions: Sequence[np.ndarray]) -> np.ndarray:
+def set_similarity(regions: Sequence[np.ndarray], checkpoint: Callable[[], None] | None = None) -> np.ndarray:
+    """`checkpoint`, if given, is called once per region (a job's heartbeat)."""
     units = [unit(r) for r in regions]
     n = len(units)
     out = np.eye(n)
     for i in range(n):
+        if checkpoint is not None:
+            checkpoint()
         for j in range(i + 1, n):
             sims = units[i] @ units[j].T
             out[i, j] = out[j, i] = 0.5 * (sims.max(axis=1).mean() + sims.max(axis=0).mean())

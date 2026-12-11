@@ -8,6 +8,7 @@ import { meRoutes } from './routes/me.js';
 import { metadataRoutes } from './routes/metadata.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { songRoutes } from './routes/songs.js';
+import { suggestionRoutes } from './routes/suggestions.js';
 import { uploadRoutes } from './routes/uploads.js';
 import { slowRequestLog } from './slowLog.js';
 
@@ -19,6 +20,7 @@ const routes: RouteModule[] = [
     metadataRoutes,
     attachmentRoutes,
     editRoutes,
+    suggestionRoutes,
     uploadRoutes,
     adminRoutes,
 ];
