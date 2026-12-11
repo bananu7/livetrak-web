@@ -368,3 +368,106 @@
     color: #e6c260;
     border-color: rgba(230, 194, 96, 0.5);
 }
+
+/* The session's analysis state and its small menu (admins). */
+.sessionBar .sessionAnalysisRoot {
+    align-self: center;
+}
+
+.sessionAnalysis {
+    position: relative;
+    display: inline-block;
+}
+
+.sessionAnalysis .analysisState svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    opacity: 0.7;
+}
+
+.sessionAnalysis .analysisText {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sessionAnalysis .analysisState.done { color: #8fd694; }
+.sessionAnalysis .analysisState.queued { color: #ffcf7a; }
+.sessionAnalysis .analysisState.running { color: #7ab8ff; }
+.sessionAnalysis .analysisState.held { color: #e0b85a; }
+.sessionAnalysis .analysisState.failed { color: #ff8a8a; }
+.sessionAnalysis .analysisState.old { color: #d8b4f0; }
+
+.analysisMenu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 30;
+    width: 380px;
+    box-sizing: border-box;
+    padding: 14px 16px;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+    background: #262626;
+    border: 1px solid #4a4a4a;
+    border-radius: 8px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+}
+
+.analysisMenu dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 12px;
+    margin: 0 0 12px;
+}
+
+.analysisMenu dt {
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.analysisMenu dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.analysisMenu dd.done { color: #8fd694; }
+.analysisMenu dd.queued { color: #ffcf7a; }
+.analysisMenu dd.running { color: #7ab8ff; }
+.analysisMenu dd.held { color: #e0b85a; }
+.analysisMenu dd.failed { color: #ff8a8a; }
+.analysisMenu dd.old { color: #d8b4f0; }
+
+.analysisMenu .when {
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.analysisMenu .analysisButtons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.analysisMenu .analysisButtons .btn {
+    height: 30px;
+}
+
+.analysisMenu p {
+    margin: 10px 0 0;
+}
+
+.analysisMenu .hint {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.analysisMenu .said { color: #8fd694; }
+.analysisMenu .failed { color: #ff8a8a; }
+
+.analysisMenu > a {
+    display: inline-block;
+    margin-top: 10px;
+}

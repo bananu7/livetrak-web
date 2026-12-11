@@ -619,7 +619,7 @@ export type JobInfo = {
     priority: number,
     attempts: number,
     maxAttempts: number,
-    // null: held (run_after = 'infinity'), not claimed until someone sets a real time
+    // null: held (run_after = 'infinity'), not claimed until someone releases it
     runAfter: string | null,
     lockedBy: string | null,
     // refreshed by the worker's heartbeat while it runs the job
@@ -629,12 +629,130 @@ export type JobInfo = {
     updatedAt: string,
     finishedAt: string | null,
 };
+
+// The two job types the controls queue.
+export type SessionJobType = 'analyze-session' | 'identify-session';
+// queued: the worker takes it when its turn comes; held: run_after = 'infinity',
+// never taken until released; waiting: run_after is a time still to come (a
+// retry after a failure, or the pause after an edit); failed: out of attempts.
+export type SessionJobState = 'queued' | 'held' | 'waiting' | 'running' | 'failed';
+export type SessionJob = {
+    id: number,
+    type: SessionJobType,
+    state: SessionJobState,
+    attempts: number,
+    maxAttempts: number,
+    // of the last failed attempt, also on a job that is queued again
+    lastError: string | null,
+    // the worker's heartbeat, while running
+    lockedAt: string | null,
+};
+export type SessionWorkerState = {
+    id: number,
+    folder: string,
+    title: string | null,
+    recordedAt: string | null,
+    trackCount: number,
+    // tracks whose name says drums (analysis/drums.ts); 0: analysis is not queued unless asked for
+    drumTracks: number,
+    // the worker's analysis-run row. `current`: written by the version of the
+    // analysis the worker has now (WorkerVersions.run)
+    analysis: { version: number, at: string, current: boolean } | null,
+    beats: { version: number, current: boolean } | null,
+    // when the session's fingerprints were stored (identify-session)
+    fingerprints: { at: string } | null,
+    regions: {
+        // takes: confirmed by a person, with a song
+        confirmed: number,
+        // not rejected and without a confirmed song: what suggestions are made for
+        open: number,
+        // open ones the worker suggests a known song for
+        suggested: number,
+    },
+    // per type at most one: the running job, else the queued one, else the
+    // last one if it failed
+    jobs: SessionJob[],
+};
+// What the worker writes now: constants in analysis/control.ts, kept in step
+// with worker/livetrak_worker/jobs.py (RUN_VERSION, BEATS_VERSION) by a test.
+export type WorkerVersions = { run: number, beats: number };
+
+// What a bulk run would do right now, by session. `queue` + `release` is how
+// many sessions it starts work for.
+export type BulkPlan = {
+    // new jobs
+    queue: number,
+    // held (or waiting) jobs of those sessions, made ready instead of queueing a second one
+    release: number,
+    alreadyQueued: number,
+    running: number,
+    // analysis only: no drum track named (not queued unless withoutDrums)
+    noDrums: number,
+    // identification only: no region to suggest for or learn from
+    noRegions: number,
+    // nothing to do: outside what the run is for (analysed already, has fingerprints…)
+    done: number,
+};
+// unanalysed: no analysis-run row; outdated: analysed by an older version of
+// the analysis or of the beat map (or without one); all: every session
+export type AnalyzeScope = 'unanalysed' | 'outdated' | 'all';
+// missing: no fingerprints stored; all: every session with a region
+export type IdentifyScope = 'missing' | 'all';
+
 export type JobsOverview = {
     // server clock, to age lockedAt / runAfter without trusting the browser's
     now: string,
-    counts: { type: string, status: JobStatus, count: number }[],
+    // `held`: how many of the queued ones are held
+    counts: { type: string, status: JobStatus, count: number, held: number }[],
+    // run_after of the job that has been ready the longest, null if none is
+    // ready: old while nothing runs means no worker is taking jobs
+    oldestReadyAt: string | null,
     // every running job, the queue in claim order with held jobs last (capped), the most recently finished (capped)
     running: JobInfo[],
     queued: JobInfo[],
     finished: JobInfo[],
+    versions: WorkerVersions,
+    // every session, newest folder first
+    sessions: SessionWorkerState[],
+    plans: {
+        analyze: Record<AnalyzeScope, BulkPlan>,
+        // the same, with sessions that have no drum track named counted in
+        analyzeWithoutDrums: Record<AnalyzeScope, BulkPlan>,
+        identify: Record<IdentifyScope, BulkPlan>,
+    },
 };
+
+// GET /api/admin/sessions/:id/worker: one session's row of the overview, for the player.
+export type SessionWorkerDetail = { now: string, versions: WorkerVersions, session: SessionWorkerState };
+
+// POST /api/admin/sessions/:id/jobs
+export type SessionJobRequest = {
+    type: SessionJobType,
+    // analyze-session: also when the session is analysed already;
+    // identify-session: also when it has fingerprints already
+    force?: boolean,
+    // analyze-session: also when no drum track is named
+    withoutDrums?: boolean,
+};
+// released: the session's held or waiting job was made ready (and put first)
+// instead of queueing a second one. From `already queued` on: nothing was changed.
+export type SessionJobResult = 'queued' | 'released' | 'already queued' | 'running'
+    | 'no drums' | 'already analysed' | 'already identified';
+export type SessionJobResponse = { result: SessionJobResult, jobId: number | null };
+
+// POST /api/admin/jobs/bulk
+export type BulkRequest =
+    // held jobs become ready: all, of one type, or the first `limit` in the order the worker would take them
+    | { action: 'release', type?: string, limit?: number }
+    // queued jobs that aren't running become held: all, or of one type
+    | { action: 'hold', type?: string }
+    | { action: 'analyze', scope: AnalyzeScope, withoutDrums?: boolean }
+    | { action: 'identify', scope: IdentifyScope };
+export type BulkResponse =
+    | { action: 'release', released: number }
+    | { action: 'hold', held: number }
+    | ({ action: 'analyze' | 'identify' } & BulkPlan);
+
+// POST /api/admin/jobs/:id/release | hold | retry, DELETE /api/admin/jobs/:id
+export type JobAction = 'release' | 'hold' | 'retry' | 'cancel';
+export type JobActionResponse = { id: number, result: 'released' | 'held' | 'queued again' | 'cancelled' };

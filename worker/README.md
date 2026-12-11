@@ -119,6 +119,11 @@ Regions a person rejected as "not a song" (`rejected_at` set; the player hides t
 
 ## Re-running a session
 
+From the worker page (`#/admin/jobs`, admins): a button per session, and runs
+over all unanalysed or outdated sessions; it also releases held jobs
+(`run_after = 'infinity'`), holds queued ones, retries failed ones. The same
+by hand:
+
 Enqueue the job again. If one is already queued or running, this does nothing:
 
 ```sql
