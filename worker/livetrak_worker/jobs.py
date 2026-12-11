@@ -46,10 +46,12 @@ log = logging.getLogger(__name__)
 
 # Bump when an algorithm changes in a way that should invalidate stored results.
 PEAKS_VERSION = 1
-BEATS_VERSION = 1
+# 2: beats are every n-th tick of a faster pulse (even in mixed meter), in 11.6 ms steps
+BEATS_VERSION = 2
 # 2: over-long spans re-split on the drums
 # 3: the session beat map replaces a tempo row per region
-RUN_VERSION = 3
+# 4: the beat map is version 2
+RUN_VERSION = 4
 
 
 @dataclass

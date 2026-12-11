@@ -27,15 +27,22 @@ The backend enqueues this job after an upload, with priority 10. The backfill en
 3. **Beat map** (`tempo.py`). Beats are tracked across the whole session, not per region, so the result doesn't depend on where anyone puts region bounds:
    1. *Where.* `segment.playing_stretches` finds every stretch where the drums play: within 20 dB of the session's loud drum level (but never so low that the floor counts), pauses under 4 s bridged, runs under 8 s dropped, 2 s of padding either side. This is deliberately wider than the song spans of step 2 (no minimum song length, a lower bar), because a person may draw a region anywhere. With no drum tracks named, or silent ones, it uses the combined level of all tracks. A level with no contrast is one stretch if it's loud throughout (a session that is one take), none if it's quiet.
    2. *On what.* A mix of the drum tracks at 22.05 kHz, or of all tracks if step 1 fell back to them.
-   3. *How.* Each stretch is tracked on its own, start to end, so a tempo is never carried across the silence between songs. Within a stretch, `librosa.beat.beat_track` runs on 60 s chunks that overlap by 10 s; beats are kept from the middle of each chunk and joined in the middle of the overlap, and each chunk's tempo search starts from the previous chunk's tempo. Chunks keep memory flat (5 MB per track decoded, however long the stretch; the pod has 3 GiB) and suit librosa's tracker, which assumes one tempo for its whole input while songs played back to back differ. At a join the two chunks' beats can be out of phase, which is one odd interval a minute at worst.
-   4. The result is one `beats` row for the session.
+   3. *How.* Each stretch is tracked on its own, start to end, so a tempo is never carried across the silence between songs. Within a stretch, the tracker runs on 60 s chunks that overlap by 10 s; beats are kept from the middle of each chunk and joined in the middle of the overlap, and each chunk's tempo search starts from the previous chunk's tempo. Chunks keep memory flat (5 MB per track decoded, however long the stretch; the pod has 3 GiB) and suit the tracker, which assumes one tempo for its whole input while songs played back to back differ. At a join the two chunks' beats can be out of phase, which is one odd interval a minute at worst.
+   4. *Beats are every n-th tick of a faster pulse.* A tracker that follows the quarter note comes unstuck in mixed meter: in 4/4 + 7/8 every other bar is an eighth short, the quarter pulse lands half a beat late, and the tracker squeezes in a beat three quarters as long to catch up. On synthetic drums in 4/4 + 7/8 with no hi-hat, one beat in four came out that way, and the backend's drift read -11% for a machine that doesn't drift. The eighth note has no such trouble, since every bar is a whole number of them. So in each chunk:
+      1. The beat level is chosen as before: librosa's tempo estimate (an autocorrelation of the onset strength that prefers tempi near the previous chunk's, or 120 BPM).
+      2. The pulse is the multiple of that tempo (×1 to ×4, up to 420 a minute) at which the onset strength is most periodic: the strongest peak of its spectrum near each multiple. Hits anywhere on the pulse's grid add up there; at the quarter note of a mixed meter they cancel.
+      3. `librosa.beat.beat_track` follows that pulse, on an onset strength taken every 11.6 ms (256 samples; librosa's default is 23 ms).
+      4. Every n-th tick is a beat: n is the multiple, or whichever carries on at the previous chunk's tempo. Of the n ways to pick them, the one in step with the previous chunk's beats is used, else the one on the strongest onsets (kick and snare, not the hats between).
+
+      In 4/4 the beats are much the same as tracking the quarter note directly. In mixed meter they are evenly two eighths apart, so half of them are off the beat a listener would tap. That doesn't matter for a tempo, a tempo line or a tightness. `tests/test_tempo.py` runs the tracker on synthetic drums with a known tempo: steady 4/4, 4/4 + 7/8, and 4/4 + 7/8 that speeds up.
+   5. The result is one `beats` row for the session.
 4. **Completion marker.** The job writes an `analysis-run` row for the session.
 
 If a step raises, the job is failed with the error text and retried with backoff (`60 s × attempts`, up to `max_attempts`). A missing track file doesn't fail the job: the track is skipped and listed under `missing` in the `analysis-run` row.
 
 ## Region tempo
 
-There is no tempo job. The backend computes a region's BPM on read as 60 / the median interval between the beat-map beats inside the region's bounds (`backend/src/analysis/beats.ts`), and serves those beats for the player's tempo line. A region that is drawn, split, merged or dragged has its tempo on the next read.
+There is no tempo job. The backend computes a region's BPM on read as 60 / the usual interval between the beat-map beats inside the region's bounds (the mean of the intervals within 15% of the median one; `backend/src/analysis/beats.ts`), and serves those beats for the player's tempo line. A region that is drawn, split, merged or dragged has its tempo on the next read.
 
 Sessions analysed before the beat map have a `tempo` row per region instead (`{"bpm", "beats"}`, measured over the region's bounds at the time, first 5 minutes only). The backend falls back to those until the session is analysed again; this worker no longer writes them.
 
@@ -47,9 +54,9 @@ Sessions analysed before the beat map have a `tempo` row per region instead (`{"
 | `analysis` | `kind='peaks-overview'`, `track_id` set | same, 16384 spp |
 | `regions` | `source='auto'` | `start_seconds`, `end_seconds`, `confidence` 0..1 |
 | `analysis` | `kind='beats'`, session only | `{"beats": [seconds from session start, ascending], "stretches": [[start, end], …], "tracks": [files tracked on], "algorithm"}` |
-| `analysis` | `kind='analysis-run'`, session only | `{"version": 3, "regions", "tracks", "beats", "seconds"[, "missing"]}` |
+| `analysis` | `kind='analysis-run'`, session only | `{"version": 4, "regions", "tracks", "beats", "seconds"[, "missing"]}` |
 
-`analysis` rows are upserted on `(kind, session_id, track_id, region_id)`; that unique constraint has NULLS NOT DISTINCT. Each step's `version` constant is in `jobs.py`; bump it when an algorithm changes.
+`analysis` rows are upserted on `(kind, session_id, track_id, region_id)`; that unique constraint has NULLS NOT DISTINCT. Each step's `version` constant is in `jobs.py`; bump it when an algorithm changes. A `beats` row of version 1 was tracked at the quarter note in 23 ms steps; the backend reads both, and a session gets a version 2 map when it is analysed again.
 
 On a re-run, the worker deletes only the session's auto regions that nobody has confirmed, tagged with a song, or attached a mix or note to: `source='auto' AND confirmed_at IS NULL AND song_id IS NULL`, and no row in `mixes` or `notes` points at it. The worker then inserts the new proposals, skipping any that overlap a region that remains (manual or confirmed).
 
