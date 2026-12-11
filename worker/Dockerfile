@@ -10,7 +10,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     # numba (librosa) caches compiled functions; keep it somewhere writable
-    NUMBA_CACHE_DIR=/tmp/numba
+    NUMBA_CACHE_DIR=/tmp/numba \
+    # One BLAS thread. numpy's OpenBLAS otherwise starts a thread per core, and
+    # they spin while waiting for work: the job makes thousands of small numpy
+    # calls a second next to ffmpeg, so the idle threads ate the pod's CPU limit
+    # (measured in the pod on 10 min of one track: 17.6 s of CPU in Python and
+    # 21.4 s wall, against 1.8 s and 9.2 s with one thread) and ffmpeg, which
+    # does the real work, was throttled with them.
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1
 
 WORKDIR /app
 COPY requirements.txt .
