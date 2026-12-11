@@ -150,13 +150,29 @@
   background-color: #222;
   border-radius: 3px;
   height: 100%;
+  /* for the clip lamps */
+  position: relative;
 }
 
-/* One bar per meter channel (two for stereo); height is driven by AudioSystem. */
+/* One bar per meter channel (two for stereo); height is driven by AudioSystem:
+   the level, from -60 dBFS at the bottom to 0 dBFS at the top. */
 .channel .meterBar {
   width: 5px;
   background-color: lime;
   box-shadow: 0px 0px 10px lime;
+}
+
+/* The clip lamp: AudioSystem gives a bar this class while its signal is at
+   full scale. It is lit at the top of the meter, above the bar it belongs to
+   (left isn't set, so it stays where the bar is). */
+.channel .meterBar.clip::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  width: 5px;
+  height: 5px;
+  background-color: red;
+  box-shadow: 0px 0px 6px red;
 }
 
 /* For all soft-looking buttons */

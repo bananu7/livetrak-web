@@ -1,7 +1,7 @@
 import { TimingObject, ITimingObject } from 'timing-object';
 import { setTimingsrc } from 'timingsrc';
 import { AdvancedReverb, createReverb } from './audio/reverb';
-import { STEREO_SIDE_OFFSET_DB, meterHeight } from './audio/meter';
+import { METER_CLIP_LEVEL, METER_FLOOR_DB, METER_WINDOW, meterBallistics, meterHeight, meterHeightChanged, peak, rmsDb } from './audio/meter';
 import {
     BufferEvent, BufferState, StallReport, bufferStep, initialBufferState, isBuffering,
     loadWaitForAllTracks, saveWaitForAllTracks, trackNotReady, wantsPlayback,
@@ -64,6 +64,12 @@ const BUFFER_CHECK_MS = 100;
 // <audio> events after which a track's readiness may have changed
 const READINESS_EVENTS = ['waiting', 'stalled', 'canplay', 'canplaythrough', 'playing', 'seeking', 'seeked', 'error', 'ended'];
 
+// What every meter bar reads its analyser into: one buffer for all of them, as
+// they are read one after another.
+const METER_SAMPLES = new Float32Array(METER_WINDOW);
+// How long a bar's clip lamp stays lit after the last sample at full scale.
+const METER_CLIP_HOLD_MS = 1500;
+
 export class AudioSystem {
     audioContext: AudioContext;
     timingObject: ITimingObject;
@@ -116,12 +122,23 @@ export class AudioSystem {
 
     // A level meter driving the bar(s) rendered by <Meter name={name} stereo={stereo}/>.
     // Stereo splits the signal so each side gets its own analyser; mono uses one analyser,
-    // which downmixes whatever it's given. The heights are worked out in audio/meter.ts.
+    // which mixes whatever it's given down to one channel. Each bar shows the level of its
+    // signal, all on one scale: the arithmetic and the reasons are in audio/meter.ts.
     private createMeter(name: string, stereo: boolean): { input: AudioNode, nodes: AudioNode[], stop: () => void } {
-        const bars = stereo
-            ? [{ id: `meter-${name}-L`, analyser: this.audioContext.createAnalyser() },
-               { id: `meter-${name}-R`, analyser: this.audioContext.createAnalyser() }]
-            : [{ id: `meter-${name}`, analyser: this.audioContext.createAnalyser() }];
+        const ids = stereo ? [`meter-${name}-L`, `meter-${name}-R`] : [`meter-${name}`];
+        const bars = ids.map(id => {
+            const analyser = this.audioContext.createAnalyser();
+            // the waveform is read, not the spectrum: fftSize is how many samples of it
+            analyser.fftSize = METER_WINDOW;
+            return {
+                id, analyser,
+                level: METER_FLOOR_DB,                  // dBFS, after the ballistics
+                clipUntil: 0,                           // when the clip lamp goes out
+                element: null as HTMLElement | null,    // what was last written, and where
+                height: 0,
+                clip: false,
+            };
+        });
 
         let input: AudioNode = bars[0].analyser;
         const nodes: AudioNode[] = bars.map(b => b.analyser);
@@ -132,21 +149,41 @@ export class AudioSystem {
             nodes.push(splitter);
         }
 
-        const dataArray = new Uint8Array(bars[0].analyser.frequencyBinCount);
-        // a side of a stereo meter is shown lower, so that its bars sit where one bar would
-        const offsetDb = stereo ? STEREO_SIDE_OFFSET_DB : 0;
         let frame = 0;
-        const calculateVolume = () => {
-            for (const { id, analyser } of bars) {
-                analyser.getByteFrequencyData(dataArray);
+        let before = performance.now();
+        // Runs every frame for every bar on the page, so it allocates nothing and
+        // leaves the page alone unless a bar has visibly moved. While nothing plays
+        // the analysers read silence and the bars fall to the bottom.
+        const update = (now: number) => {
+            const seconds = Math.max(now - before, 0) / 1000;
+            before = now;
+            for (const bar of bars) {
+                bar.analyser.getFloatTimeDomainData(METER_SAMPLES);
+                bar.level = meterBallistics(bar.level, rmsDb(METER_SAMPLES), seconds);
+                if (peak(METER_SAMPLES) >= METER_CLIP_LEVEL)
+                    bar.clipUntil = now + METER_CLIP_HOLD_MS;
 
-                const meter = document.getElementById(id);
-                if (meter)
-                    meter.style.height = `${meterHeight(dataArray, offsetDb)}%`;
+                const element = document.getElementById(bar.id);
+                if (!element)
+                    continue;
+                // an element not seen before (the strip was rendered again) starts unwritten
+                const fresh = element !== bar.element;
+                bar.element = element;
+
+                const height = meterHeight(bar.level);
+                if (fresh || meterHeightChanged(bar.height, height)) {
+                    element.style.height = `${height}%`;
+                    bar.height = height;
+                }
+                const clip = now < bar.clipUntil;
+                if (fresh || clip !== bar.clip) {
+                    element.classList.toggle('clip', clip);
+                    bar.clip = clip;
+                }
             }
-            frame = requestAnimationFrame(calculateVolume);
+            frame = requestAnimationFrame(update);
         };
-        calculateVolume();
+        frame = requestAnimationFrame(update);
 
         return { input, nodes, stop: () => cancelAnimationFrame(frame) };
     }
@@ -175,10 +212,12 @@ export class AudioSystem {
         /*
             node --> gainNode -> muteNode -> soloNode --> EQ -> pan -> masterGain -> masterMute        ----> output
                                          \           \-> fxGain -> fxMasterGain -> [reverb] -> fxMute --/
-                                          \-> analyser
+                                          \-> meter
         */
-        // The meter taps the signal before the solo node, so channels silenced by another
-        // channel's solo still show activity.
+        // The meter taps the signal after the fader and the mute and before the solo node,
+        // the EQ and the pan: it shows what the channel sends on at its fader's setting,
+        // nothing when muted, and channels silenced by another channel's solo still show
+        // activity. The master's and the FX meter are after their fader and mute as well.
 
         // This shenanigan is necessary as only one MediaElementSource can exist for a given node
         // but we can reuse the existing one if already present.
@@ -197,7 +236,7 @@ export class AudioSystem {
         node.connect(gainNode);
         gainNode.connect(muteNode);
         muteNode.connect(soloNode);
-        muteNode.connect(meter.input); // PFL
+        muteNode.connect(meter.input); // after the fader and the mute, before the solo
         soloNode.connect(fxGainNode);
         fxGainNode.connect(this.fxMasterGainNode);
 
