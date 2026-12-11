@@ -199,8 +199,9 @@ itself stays as measured.
 **Tightness** (`tightness` on a take) comes from the beats of the session beat
 map that fall inside the take, so only sessions with a beat map have it; a take
 in an older session has only its old per-region BPM. Single beat intervals are
-too coarse to compare: beat times come in 23 ms steps, which at 120 BPM is
-4.6% of a beat. So the tempo is measured over stretches of 8 beats, and:
+too coarse to compare: beat times come in steps of 12 ms (23 ms in beat maps
+of version 1), which at 120 BPM is 2.3% (4.6%) of a beat. So the tempo is
+measured over stretches of 8 beats, and:
 
 - `beatVariation`: how much the tempo typically changes from one 8-beat
   stretch to the next, in percent of the take's tempo (the median of those
@@ -601,7 +602,13 @@ only the stored fingerprints.
 The worker tracks every beat of a session once (one `beats` row per session).
 A region's tempo is a query over that row, computed on read
 (`src/analysis/beats.ts`): the beats between the region's start and end, and
-BPM = 60 / the median interval between them (null with fewer than 5 beats).
+BPM = 60 / the usual interval between them (null with fewer than 5 beats).
+The usual interval is the mean of the intervals within 15% of the median one.
+The median picks them, so a pause, a skipped beat or a double-time tick is
+left out; the mean is taken over them because the median alone is stuck on
+the steps beat times come in: at 136 BPM it could only say 129.3, 136.1 or
+143.5. Against the takes' own pulse on the golden sessions, the typical error
+went from 1.2% to 0.4% on the same beat maps.
 It is what `SessionRegion.bpm`, the takes on song pages and
 `GET /api/regions/:id/tempo` return. Drawing a region or changing its bounds
 (a split, a merge, a dragged edge) therefore queues nothing: the next read
@@ -612,6 +619,12 @@ instead, measured over the bounds the region had then. Those are still served
 for a session until it has a beat map, and ignored after. `analyze --beats`
 queues exactly those sessions (priority 0); like any re-analysis it also
 replaces the session's unreviewed auto regions.
+
+A beat map is as good as the worker that tracked it. Maps of version 1 (the
+`version` column of the `beats` row) follow the quarter note, which a song in
+mixed meter (4/4 + 7/8) throws off; version 2 follows the eighth-note pulse
+and keeps every n-th tick (`worker/README.md`). Both are read the same way.
+`analyze --force` (optionally with `--folder`) tracks a session again.
 
 ## Uploads
 

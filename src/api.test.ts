@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-    ApiError, ApiTimeoutError, abortUpload, declareUpload, finishUpload, listSessions, patchRegion, request, saveTracks, searchMetadata,
+    ApiError, ApiTimeoutError, abortUpload, declareUpload, finishUpload, getMixSource, listMixSources, listSessions, patchRegion, request, saveTracks,
+    searchMetadata,
 } from './api';
 
 type FetchArgs = [path: string, init: RequestInit];
@@ -63,6 +64,23 @@ describe('request timeouts', () => {
         expect(await state(saved)).toBe('pending');
         await vi.advanceTimersByTimeAsync(1);
         expect((await failure).message).toBe("The server didn't answer in 30 s. Check the connection and try again.");
+    });
+
+    // "Loading mixes…" must end: the picker shows the error with Retry
+    it("gives up on the mix picker's reads after 30 s", async () => {
+        vi.stubGlobal('fetch', hangingFetch());
+        for (const start of [() => listMixSources(1), () => getMixSource(1, 501)]) {
+            const read = start();
+            const failure = read.catch(e => e);
+            await vi.advanceTimersByTimeAsync(29_999);
+            expect(await state(read)).toBe('pending');
+            await vi.advanceTimersByTimeAsync(1);
+            const e = await failure;
+            expect(e).toBeInstanceOf(ApiTimeoutError);
+            expect(e.message).toBe("The server didn't answer in 30 s. Check the connection and try again.");
+        }
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn.mock.calls[0][0]).toContain('GET /api/sessions/1/mix-sources timed out after 30000 ms');
     });
 
     it('leaves reads and the upload calls without a timeout', async () => {
