@@ -18,12 +18,26 @@ describe('intervalsBetween and intervalsBpm', () => {
         expect(intervalsBetween([], 0, 10)).toEqual([]);
     });
 
-    it('gives 60 / the median interval, and nothing under five beats', () => {
+    it('gives 60 / the usual interval, and nothing under five beats', () => {
         expect(intervalsBpm([0.5, 0.5, 0.5, 0.5])).toBe(120);
         expect(intervalsBpm([0.5, 0.5, 0.5])).toBeNull();
-        expect(intervalsBpm([0.5, 0.5, 9, 0.5, 0.25])).toBe(120);
+        expect(intervalsBpm([0.5, 0.5, 9, 0.5, 0.25])).toBe(120);    // a pause and a double-time tick don't count
         expect(intervalsBpm([0.7, 0.7, 0.7, 0.7, 0.7])).toBe(85.71);
         expect(intervalsBpm([0, 0, 0, 0])).toBeNull();
+    });
+
+    it('averages the intervals near the median one, so the steps beat times come in do not show', () => {
+        // 132.5 BPM in steps of one 23 ms frame: every interval is 19 or 20 frames
+        const frame = 512 / 22050;
+        const stepped = Array.from({ length: 200 }, (_, i) => Math.round(i * 60 / 132.5 / frame) * frame);
+        const intervals = intervalsBetween(stepped, 0, 1000);
+        expect(new Set(intervals.map(d => Math.round(d / frame)))).toEqual(new Set([19, 20]));
+        expect(intervalsBpm(intervals)).toBeCloseTo(132.5, 1);
+        // a take that speeds up from 100 to 120 BPM reads as its average, not as one end
+        const faster = Array.from({ length: 100 }, (_, i) => 60 / (100 + i / 5));
+        expect(intervalsBpm(faster)).toBeCloseTo(109.5, 0);
+        // nothing near the median (as many beats at 60 as at 120 BPM): the median itself
+        expect(intervalsBpm([0.5, 0.5, 1, 1])).toBe(80);
     });
 });
 
