@@ -59,7 +59,9 @@ type RequestOptions = RequestInit & {
 // with what tells a request queued in the browser from a slow server: over
 // HTTP/1.1 the browser opens about 6 connections per host and every <audio>
 // element still loading holds one, so enough of them can starve an API call;
-// over h2 they can't.
+// over h2 they share one connection, whose flow-control window the audio
+// streams can fill while the tracks play: then the answer's headers come at
+// once and its body waits (seen with ten tracks: 8 to 17 s).
 // `headers` is when the response's status and headers came, if they did: a
 // request that got those and then timed out did reach the server and was
 // answered, and it is the body that never arrived.
@@ -371,12 +373,17 @@ export function deleteMix(id: number): Promise<void> {
 // Mixes saved in other sessions that match this one's tracks by name, best
 // match first; and one of them keyed by this session's track files. For any
 // signed-in user: copying one only changes their own mixer.
+// These two reads have a timeout, unlike the others: the picker waits on them
+// with nothing else on screen, and usually while the tracks are playing, which
+// is when an answer's body can be held up behind the audio streams (measured
+// over h2: the headers at once, the body 8 to 17 s later). A list that never
+// comes then ends as an error with Retry, not as "Loading mixes…" for good.
 export function listMixSources(sessionId: number): Promise<MixSource[]> {
-    return request(`/api/sessions/${sessionId}/mix-sources`);
+    return request(`/api/sessions/${sessionId}/mix-sources`, { timeoutMs: SAVE_TIMEOUT_MS });
 }
 
 export function getMixSource(sessionId: number, mixId: number): Promise<MixSourceData> {
-    return request(`/api/sessions/${sessionId}/mix-sources/${mixId}`);
+    return request(`/api/sessions/${sessionId}/mix-sources/${mixId}`, { timeoutMs: SAVE_TIMEOUT_MS });
 }
 
 export function saveTracks(sessionId: number, body: TrackListPut): Promise<SessionTrack[]> {

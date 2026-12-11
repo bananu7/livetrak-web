@@ -63,9 +63,9 @@ export type SessionRegion = {
     confidence: number | null,
     confirmedBy: string | null,
     confirmedAt: string | null,
-    // beats per minute: 60 / the median interval between the beats the analysis
-    // worker tracked inside the region's bounds; null if it found too few there
-    // (or hasn't analysed the session)
+    // beats per minute: 60 / the usual interval between the beats the analysis
+    // worker tracked inside the region's bounds (the mean of those near the
+    // median one); null if it found too few there (or hasn't analysed the session)
     bpm: number | null,
     // for a region labelled with a song: whether it is a full take of it; null
     // without a song
@@ -440,7 +440,7 @@ export type SongTake = {
 };
 // How tight a take is, from the session beat map's beats inside it. The tempo
 // is measured over stretches of 8 beats (single beat intervals are too coarse:
-// beat times come in 23 ms steps); see backend/src/analysis/tightness.ts.
+// beat times come in 12 or 23 ms steps); see backend/src/analysis/tightness.ts.
 export type TakeTightness = {
     // Beat variation: the typical (median) change in tempo from one 8-beat
     // stretch to the next, in percent of the take's tempo. Lower is steadier.

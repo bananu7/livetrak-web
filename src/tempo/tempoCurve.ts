@@ -4,7 +4,7 @@
 export type TempoPoint = { time: number, bpm: number };
 
 // Beats averaged over for each point. Beat times are quantised to the
-// tracker's frames (~23 ms), so the tempo between two neighbouring beats
+// tracker's frames (12 or 23 ms), so the tempo between two neighbouring beats
 // jitters by several BPM; over 8 beats that is well under one.
 export const TEMPO_WINDOW_BEATS = 8;
 

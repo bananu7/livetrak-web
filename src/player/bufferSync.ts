@@ -9,7 +9,9 @@
 //                     ^                              │                                  │
 //                     ├──────all tracks ready────────┘                                  │
 //                     └──────all tracks ready for SETTLE_MS: `resume`───────────────────┤
-//                     └──────still not ready MAX_HOLD_MS after the hold: `resume`───────┘
+//                                                                                       │
+//                  unsynced <──still not ready MAX_HOLD_MS after the hold: `resume`─────┘
+//                     └──────all tracks ready, or a seek──> playing
 //
 // `hold` (entering buffering) stops every track where it is; `resume` starts
 // them all from that one position, which realigns them. Pause from any state
@@ -25,13 +27,19 @@ export const SETTLE_MS = 200;
 // A hold never lasts longer than this: playback resumes anyway, as it would
 // without the toggle. A paused element may never load more data in some
 // browsers, and a track that neither fails nor becomes ready would otherwise
-// leave the player stuck. Should the track still be short of data, a new hold
-// follows after the grace period.
+// leave the player stuck. A track that was given up on is not waited for
+// again (`unsynced`) until every track has been ready, or the playhead is
+// moved: holding again after the grace period, as this did before, played the
+// same half second of the other tracks every MAX_HOLD_MS for as long as the
+// stall lasted.
 export const MAX_HOLD_MS = 15_000;
 
 export type BufferState =
     | { kind: 'idle', enabled: boolean }
     | { kind: 'playing', enabled: boolean }
+    // playing on after a hold that timed out, with a track still not ready:
+    // no hold until all tracks are ready again, or a seek
+    | { kind: 'unsynced', enabled: boolean }
     // playing, with a track not ready since `since`
     | { kind: 'grace', enabled: boolean, since: number }
     // held since `heldAt`; `readySince` is when every track became ready, or
@@ -105,6 +113,9 @@ export function bufferStep(s: BufferState, e: BufferEvent): BufferStep {
             return same({ ...s, since: e.now });
         if (s.kind === 'buffering')
             return same({ ...s, readySince: null });
+        // somewhere else is a new start: a track short of data there is waited for
+        if (s.kind === 'unsynced')
+            return same({ kind: 'playing', enabled: s.enabled });
         return same(s);
 
     case 'setEnabled':
@@ -117,7 +128,7 @@ export function bufferStep(s: BufferState, e: BufferEvent): BufferStep {
                 stall: { durationMs: e.now - s.heldAt, end: 'disabled' },
             };
         }
-        if (!e.enabled && s.kind === 'grace')
+        if (!e.enabled && (s.kind === 'grace' || s.kind === 'unsynced'))
             return same({ kind: 'playing', enabled: false });
         return same({ ...s, enabled: e.enabled });
 
@@ -129,6 +140,8 @@ export function bufferStep(s: BufferState, e: BufferEvent): BufferStep {
             return same(s);
         case 'playing':
             return e.notReady > 0 ? same({ kind: 'grace', enabled: true, since: e.now }) : same(s);
+        case 'unsynced':
+            return e.notReady === 0 ? same({ kind: 'playing', enabled: true }) : same(s);
         case 'grace':
             if (e.notReady === 0)
                 return same({ kind: 'playing', enabled: true });
@@ -143,7 +156,7 @@ export function bufferStep(s: BufferState, e: BufferEvent): BufferStep {
             if (e.notReady > 0) {
                 if (e.now - s.heldAt >= MAX_HOLD_MS) {
                     return {
-                        state: { kind: 'playing', enabled: true },
+                        state: { kind: 'unsynced', enabled: true },
                         actions: ['resume'],
                         stall: { durationMs: e.now - s.heldAt, end: 'timeout' },
                     };

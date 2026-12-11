@@ -106,8 +106,11 @@ def make_store() -> FakeStore:
 
 
 def bpm_of(beats: np.ndarray) -> float:
-    """As the backend reads it off the map: 60 / the median beat interval."""
-    return 60.0 / float(np.median(np.diff(beats)))
+    """As the backend reads it off the map (backend/src/analysis/beats.ts): 60 /
+    the mean of the beat intervals within 15% of the median one."""
+    intervals = np.diff(beats)
+    middle = float(np.median(intervals))
+    return 60.0 / float(np.mean(intervals[np.abs(intervals - middle) <= 0.15 * middle]))
 
 
 def run(store: FakeStore, root: Path) -> dict:
@@ -167,7 +170,7 @@ def test_full_pipeline(session_root: Path) -> None:
     # 4. completion marker
     run_row = store.analysis[("analysis-run", SID, None, None)]["data"]
     assert run_row == summary
-    assert (summary["version"], summary["regions"], summary["tracks"]) == (3, 2, 3)
+    assert (summary["version"], summary["regions"], summary["tracks"]) == (jobs.RUN_VERSION, 2, 3)
     assert summary["beats"] == len(beats)
     assert store.heartbeats > 0
 
