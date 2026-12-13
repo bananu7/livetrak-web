@@ -1,4 +1,5 @@
-import { useCallback, PropsWithChildren, WheelEvent} from 'react'
+import { PropsWithChildren } from 'react'
+import { useWheelControl } from './useWheelControl'
 
 // bipolar: +/- around a center zero (gain, pan)
 // unipolar: fills from the left (send levels)
@@ -17,9 +18,7 @@ export type RotaryEncoderProps = {
 export function RotaryEncoder(props: PropsWithChildren<RotaryEncoderProps>) {
     const mode = props.mode ?? 'bipolar';
 
-    const wheelHandler = useCallback((e: WheelEvent<HTMLDivElement>) => {
-        // TODO react doesn't support active listeners?
-        //e.preventDefault();
+    const wheelRef = useWheelControl<HTMLDivElement>((e) => {
         if (!props.setValue)
             return;
         
@@ -32,10 +31,10 @@ export function RotaryEncoder(props: PropsWithChildren<RotaryEncoderProps>) {
         } else if (e.deltaY > 0 && props.value > minVal) { // TODO make sure it never gets below minVal
             props.setValue(props.value - delta);
         }       
-    }, [props.value, props.setValue, props.step, mode]);
+    });
 
     return (
-        <div className="rotaryWrapper" onWheel={wheelHandler}>
+        <div className="rotaryWrapper" ref={wheelRef}>
             <div className="rotaryKnob">
                 <div className={"rotary " + props.color}></div>
                 <RotaryHalo value={props.value} mode={mode} />
