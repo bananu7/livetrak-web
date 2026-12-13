@@ -591,7 +591,7 @@ export type ApplyTemplate = { templateId: number, name?: string, atSeconds?: num
 // channel keys that had no counterpart (no track with that name/file)
 export type WithUnmatched<T> = T & { unmatched: string[] };
 
-// POST /api/uploads, GET /api/uploads/:id; GET /api/uploads -> UploadBatch[]
+// POST /api/uploads, GET /api/uploads/:id; GET /api/uploads -> { uploads: UploadBatch[] }
 // (the user's open batches). Sizes are bytes; `received` is what's on disk.
 export type UploadFileProgress = { id: number, name: string, size: number, received: number, uploadUrl: string };
 export type UploadBatch = {
