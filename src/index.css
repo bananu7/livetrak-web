@@ -3,7 +3,10 @@
   line-height: 1.5;
   font-weight: 400;
 
-  color-scheme: light dark;
+  /* The UI is designed dark only: every surface sets its own dark colours, so
+     the page must not follow a light system theme (inherited text would turn
+     dark on those surfaces, and form controls and scrollbars would go light). */
+  color-scheme: dark;
   color: rgba(255, 255, 255, 0.87);
   background-color: #242424;
 
@@ -50,17 +53,4 @@ button {
 }
 button:hover {
   border-color: #646464;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-  a:hover {
-    color: #747bff;
-  }
-  button {
-    background-color: #f9f9f9;
-  }
 }
