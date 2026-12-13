@@ -1,5 +1,6 @@
 // Environment configuration, read once at startup.
 
+import { DEFAULT_STREAM_RANGE_BYTES } from './files.js';
 import { DEFAULT_SLOW_REQUEST_MS } from './slowLog.js';
 import { defaultSongCoversDir, defaultSongFilesDir } from './songFiles.js';
 
@@ -30,6 +31,8 @@ export type Config = AuthConfig & {
     metadataContact: string | null,
     // requests that take at least this many ms are logged (slowLog.ts); 0 turns that off
     slowRequestMs: number,
+    // most bytes in one answer to an <audio> element's range request (files.ts); 0: no limit
+    streamRangeBytes: number,
 };
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -60,6 +63,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const slowRequestMs = Number(env.SLOW_REQUEST_MS || DEFAULT_SLOW_REQUEST_MS);
     if (!Number.isFinite(slowRequestMs) || slowRequestMs < 0)
         throw new Error('SLOW_REQUEST_MS must be a number of milliseconds (0 turns the slow request log off)');
+    const streamRangeBytes = Number(env.STREAM_RANGE_BYTES || DEFAULT_STREAM_RANGE_BYTES);
+    if (!Number.isInteger(streamRangeBytes) || streamRangeBytes < 0)
+        throw new Error('STREAM_RANGE_BYTES must be a whole number of bytes (0 serves ranges without a limit)');
     return {
         ...loadAuthConfig(env),
         port: Number(env.PORT ?? 8080),
@@ -70,5 +76,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         songCoversDir: env.SONG_COVERS_DIR || defaultSongCoversDir(uploadDir),
         metadataContact,
         slowRequestMs,
+        streamRangeBytes,
     };
 }

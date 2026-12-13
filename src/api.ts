@@ -60,8 +60,10 @@ type RequestOptions = RequestInit & {
 // HTTP/1.1 the browser opens about 6 connections per host and every <audio>
 // element still loading holds one, so enough of them can starve an API call;
 // over h2 they share one connection, whose flow-control window the audio
-// streams can fill while the tracks play: then the answer's headers come at
-// once and its body waits (seen with ten tracks: 8 to 17 s).
+// streams used to fill while the tracks played: the answer's headers came at
+// once and its body waited (seen with ten tracks: 8 to 17 s). The tracks are
+// now fetched in slices that leave the window room (streamUrl), so over h2
+// such a line means a backend without the slices, or something else.
 // `headers` is when the response's status and headers came, if they did: a
 // request that got those and then timed out did reach the server and was
 // answered, and it is the body that never arrived.
@@ -376,9 +378,11 @@ export function deleteMix(id: number): Promise<void> {
 // signed-in user: copying one only changes their own mixer.
 // These two reads have a timeout, unlike the others: the picker waits on them
 // with nothing else on screen, and usually while the tracks are playing, which
-// is when an answer's body can be held up behind the audio streams (measured
-// over h2: the headers at once, the body 8 to 17 s later). A list that never
-// comes then ends as an error with Retry, not as "Loading mixes…" for good.
+// is when an answer's body was held up behind the audio streams (measured
+// over h2: the headers at once, the body 8 to 17 s later) before the tracks
+// were fetched in slices (streamUrl). The timeout stays: a list that never
+// comes, for whatever reason, ends as an error with Retry, not as "Loading
+// mixes…" for good.
 export function listMixSources(sessionId: number): Promise<MixSource[]> {
     return request(`/api/sessions/${sessionId}/mix-sources`, { timeoutMs: SAVE_TIMEOUT_MS });
 }
@@ -448,7 +452,17 @@ export function actOnJob(jobId: number, action: JobAction): Promise<JobActionRes
         : request(`/api/admin/jobs/${jobId}/${action}`, { method: 'POST', body: '{}' });
 }
 
-// URL of a file in the session folder (audio, peaks); usable as <audio src>.
+// URL of a file in the session folder (audio, peaks), for fetching it whole.
 export function fileUrl(sessionId: number, name: string): string {
     return `/api/sessions/${sessionId}/files/${encodeURIComponent(name)}`;
+}
+
+// The same file as an <audio src>. ?stream=1 asks the backend to answer the
+// element's range requests a slice at a time (backend/src/files.ts,
+// DEFAULT_STREAM_RANGE_BYTES) instead of with the rest of the file: the element
+// stops reading once it has buffered enough, and over h2 what it leaves unread
+// of ten or more whole-file responses used up the connection's flow-control
+// window, so that no other answer's body could get through while they played.
+export function streamUrl(sessionId: number, name: string): string {
+    return `${fileUrl(sessionId, name)}?stream=1`;
 }

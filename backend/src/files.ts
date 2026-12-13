@@ -181,6 +181,35 @@ export const FILE_CACHE_CONTROL = 'private, max-age=604800';
 
 const CHUNK = 256 * 1024;
 
+// The most bytes in one answer to an <audio> element's range request
+// (STREAM_RANGE_BYTES; the session route applies it to ?stream=1 requests).
+//
+// Why there is a limit: a media element asks for `bytes=n-`, reads until it has
+// buffered enough, and then leaves the rest of the response unread until it
+// plays on. Over HTTP/2 every unread byte is held against the connection's
+// flow-control window, which all requests to the site share. With ten tracks
+// of whole-file responses that window sat at 0 from play to pause, and a small
+// API answer's body waited 8 to 15 s behind them. A response of at most one
+// slice can never hold more than a slice.
+//
+// Why 256 KiB, from what Chrome does (measured, and in its net log):
+// - Its connection window is 15 MiB (it sends WINDOW_UPDATE 15663105 on top of
+//   the initial 65535; 6 MiB per stream), and it returns credit only once half
+//   of that is consumed. So the server sees anything from 15 down to 7.5 MiB
+//   while the page reads everything, and 7.5 MiB is what unread audio may use.
+// - A session has up to 16 tracks or so, each element with one slice unread at
+//   worst: 16 x 256 KiB = 4 MiB, about half of the 7.5 (24 tracks: 6 MiB).
+//   512 KiB would be 8 MiB, too much.
+// - Smaller costs requests, each with its session lookup: the tracks are 7 to
+//   16 kB/s of audio, so a slice lasts 16 to 37 s (at most 4 requests a minute
+//   per playing track), and filling an element's read-ahead after a far seek
+//   takes about ten. 128 KiB doubles both for room that isn't needed.
+// Measured with 16 tracks, the window never went below 7.5 MiB at 128, 256 or
+// 512 KiB (Chrome drains a slice this small before it stops reading), so the
+// size is set by the worst case above, not by a difference seen between them.
+// 0 turns the limit off.
+export const DEFAULT_STREAM_RANGE_BYTES = 256 * 1024;
+
 // A ReadableStream over [start, end] of an open file. Reads happen in pull(),
 // i.e. only when the consumer wants more, so a slow client never makes us
 // buffer. The handle is closed at the end, on error, or when the client goes away.
@@ -223,8 +252,15 @@ function rangeStream(handle: FileHandle, start: number, end: number): ReadableSt
     }, { highWaterMark: 1 });
 }
 
+export type ServeOptions = {
+    // A 206 carries at most this many bytes: a range that asks for more (an
+    // open-ended one, say) gets its first part, and Content-Range says which.
+    // Unset or 0: ranges are served as asked. See DEFAULT_STREAM_RANGE_BYTES.
+    maxRangeBytes?: number,
+};
+
 // Responds to GET or HEAD for a file whose real path was checked by the caller.
-export async function serveFile(req: Request, path: string, name: string): Promise<Response> {
+export async function serveFile(req: Request, path: string, name: string, options: ServeOptions = {}): Promise<Response> {
     let handle: FileHandle;
     try {
         handle = await open(path, 'r');
@@ -271,7 +307,11 @@ export async function serveFile(req: Request, path: string, name: string): Promi
         }
 
         const start = range ? range.start : 0;
-        const end = range ? range.end : st.size - 1;
+        // Only a range is ever shortened (§15.3.7 lets a 206 hold less than was
+        // asked for; the client reads Content-Range and asks for the rest). A
+        // request without one gets the whole file, as a 200 has to.
+        const cap = range && options.maxRangeBytes ? options.maxRangeBytes : Infinity;
+        const end = range ? Math.min(range.end, start + cap - 1) : st.size - 1;
         const length = end - start + 1;
         headers.set('content-length', String(Math.max(0, length)));
         if (range)

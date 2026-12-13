@@ -34,6 +34,9 @@ export type AppDeps = {
     songFilesDir?: string,
     // requests at least this slow get a log line (slowLog.ts); 0 = none. Default 500
     slowRequestMs?: number,
+    // most bytes in one answer to an <audio> element's range request; 0 = no
+    // limit. Default DEFAULT_STREAM_RANGE_BYTES (files.ts)
+    streamRangeBytes?: number,
 };
 
 export type AppType = Hono<AppEnv>;

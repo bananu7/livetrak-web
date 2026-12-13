@@ -5,7 +5,7 @@ import { Transport } from './Transport.tsx'
 import { Timeline } from './Timeline.tsx'
 
 import { AudioSystem } from '../audio'
-import { Me, createMix, createNote, createRegion, deleteMix, fileUrl, getMixSource, getRegionTempo, getSession, hasRole, listRejectedRegions, listSongs, patchMix, patchRegion, restoreRegion, setSessionGolden, WRITE_TIMEOUT_MS } from '../api'
+import { Me, createMix, createNote, createRegion, deleteMix, getMixSource, getRegionTempo, getSession, hasRole, listRejectedRegions, listSongs, patchMix, patchRegion, restoreRegion, setSessionGolden, streamUrl, WRITE_TIMEOUT_MS } from '../api'
 import { floatToTimestring } from '../util'
 import { formatProjectTime } from '../zoom/formatProjectTime'
 
@@ -438,7 +438,7 @@ export function Player(props: PlayerProps) {
             audioSystem={props.audioSystem}
             name={t.name}
             stereo={isStereoTrackFile(t.url)}
-            url={fileUrl(session.id, t.url)}
+            url={streamUrl(session.id, t.url)}
             key={t.url}
             onDuration={seconds => onTrackDuration(t.url, seconds)}
             state={mix.channels[t.url] ?? DEFAULT_CHANNEL}

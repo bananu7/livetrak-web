@@ -2,6 +2,7 @@ import { mkdir, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SessionDetail, SessionSummary } from '../api/types.js';
+import { DEFAULT_STREAM_RANGE_BYTES } from '../files.js';
 import { createTestApp, type TestApp } from '../test/app.js';
 
 const FOLDER = '261206_104345';
@@ -339,6 +340,78 @@ describe('session read API', () => {
                     expect(res.headers.get('content-length')).toBe(String(AUDIO_SIZE));
                     await res.body?.cancel();
                 }
+            });
+        });
+
+        // what the player's <audio> elements ask for: ?stream=1 and an open-ended range
+        describe('with ?stream=1', () => {
+            const SLICE = DEFAULT_STREAM_RANGE_BYTES;
+            const stream = (name: string, init: RequestInit = {}) =>
+                t.request(`/api/sessions/${sessionId}/files/${name}?stream=1`, { as: 'listener', ...init });
+
+            it('answers an audio range a slice at a time, up to the end of the file', async () => {
+                expect(AUDIO_SIZE).toBeGreaterThan(2 * SLICE);
+                const got = new Uint8Array(AUDIO_SIZE);
+                let next = 0;
+                let requests = 0;
+                while (next < AUDIO_SIZE) {
+                    const res = await stream('TRACK01.m4a', { headers: { range: `bytes=${next}-` } });
+                    expect(res.status).toBe(206);
+                    const end = Math.min(next + SLICE, AUDIO_SIZE) - 1;
+                    expect(res.headers.get('content-range')).toBe(`bytes ${next}-${end}/${AUDIO_SIZE}`);
+                    expect(res.headers.get('content-length')).toBe(String(end - next + 1));
+                    expect(res.headers.get('content-type')).toBe('audio/mp4');
+                    expect(res.headers.get('accept-ranges')).toBe('bytes');
+                    got.set(await bytes(res), next);
+                    next = end + 1;
+                    requests++;
+                }
+                expect(requests).toBe(Math.ceil(AUDIO_SIZE / SLICE));
+                expect(got).toEqual(audio);
+            });
+
+            it('leaves small ranges, whole-file requests, 416 and conditionals as they are', async () => {
+                // Safari's first request
+                const probe = await stream('TRACK01.m4a', { headers: { range: 'bytes=0-1' } });
+                expect(probe.status).toBe(206);
+                expect(probe.headers.get('content-range')).toBe(`bytes 0-1/${AUDIO_SIZE}`);
+                expect(probe.headers.get('content-length')).toBe('2');
+                expect(await bytes(probe)).toEqual(audio.subarray(0, 2));
+
+                const whole = await stream('TRACK01.m4a');
+                expect(whole.status).toBe(200);
+                expect(whole.headers.get('content-length')).toBe(String(AUDIO_SIZE));
+                expect(await bytes(whole)).toEqual(audio);
+
+                const past = await stream('TRACK01.m4a', { headers: { range: `bytes=${AUDIO_SIZE}-` } });
+                expect(past.status).toBe(416);
+                expect(past.headers.get('content-range')).toBe(`bytes */${AUDIO_SIZE}`);
+
+                const etag = whole.headers.get('etag')!;
+                expect((await stream('TRACK01.m4a', { headers: { range: 'bytes=0-', 'if-none-match': etag } })).status).toBe(304);
+                const stale = await stream('TRACK01.m4a', { headers: { range: 'bytes=0-', 'if-range': '"stale"' } });
+                expect(stale.status).toBe(200);
+                expect(stale.headers.get('content-length')).toBe(String(AUDIO_SIZE));
+                await stale.body?.cancel();
+
+                const head = await stream('TRACK01.m4a', { method: 'HEAD', headers: { range: 'bytes=0-' } });
+                expect(head.status).toBe(206);
+                expect(head.headers.get('content-length')).toBe(String(SLICE));
+            });
+
+            it('happens only when asked for', async () => {
+                // without the flag: the whole range, as every other reader of this route expects
+                const res = await file('TRACK01.m4a', { headers: { range: 'bytes=0-' } });
+                expect(res.headers.get('content-range')).toBe(`bytes 0-${AUDIO_SIZE - 1}/${AUDIO_SIZE}`);
+                await res.body?.cancel();
+                for (const flag of ['stream=0', 'stream=', 'stream=true', 'streams=1']) {
+                    const other = await t.request(`/api/sessions/${sessionId}/files/TRACK01.m4a?${flag}`, { as: 'listener', headers: { range: 'bytes=0-' } });
+                    expect(other.headers.get('content-length'), flag).toBe(String(AUDIO_SIZE));
+                    await other.body?.cancel();
+                }
+                // the flag changes nothing else about the route
+                expect((await t.request(`/api/sessions/${sessionId}/files/TRACK01.m4a?stream=1`)).status).toBe(401);
+                expect((await stream('notes.txt')).status).toBe(404);
             });
         });
 
