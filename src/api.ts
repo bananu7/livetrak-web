@@ -404,8 +404,10 @@ export function saveTracks(sessionId: number, body: TrackListPut): Promise<Sessi
 // it ended.
 
 // the signed-in user's open upload batches, to resume after a reload
-export function listUploads(): Promise<UploadBatch[]> {
-    return request('/api/uploads');
+// (the backend answers { uploads }, not a bare list)
+export async function listUploads(): Promise<UploadBatch[]> {
+    const { uploads } = await request<{ uploads: UploadBatch[] }>('/api/uploads');
+    return uploads;
 }
 
 export function declareUpload(body: UploadDeclaration): Promise<UploadBatch> {

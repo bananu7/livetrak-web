@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-    ApiError, ApiTimeoutError, abortUpload, declareUpload, finishUpload, getMixSource, listMixSources, listSessions, patchRegion, request, saveTracks,
+    ApiError, ApiTimeoutError, abortUpload, declareUpload, finishUpload, getMixSource, listMixSources, listSessions, listUploads, patchRegion, request, saveTracks,
     searchMetadata,
 } from './api';
 
@@ -131,6 +131,25 @@ describe('request timeouts', () => {
         expect(e.status).toBe(400);
         expect(e.message).toBe('invalid request: songId: no such song');
         expect(warn).not.toHaveBeenCalled();
+    });
+});
+
+describe('listUploads', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    // The upload page calls array methods on the result: handing it the
+    // backend's { uploads } object blanked the page once a folder was picked.
+    it("unwraps the backend's { uploads } into the list", async () => {
+        const batch = { id: 4, folder: '260101_120000', status: 'open', sessionId: null, files: [] };
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ uploads: [batch] }))));
+        expect(await listUploads()).toEqual([batch]);
+    });
+
+    it('is an empty list when nothing is open', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ uploads: [] }))));
+        expect(await listUploads()).toEqual([]);
     });
 });
 
