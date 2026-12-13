@@ -1,4 +1,5 @@
-import { useCallback, ChangeEvent, WheelEvent } from 'react'
+import { useCallback, ChangeEvent } from 'react'
+import { useWheelControl } from './useWheelControl'
 import './Fader.css'
 
 export type FaderProps = {
@@ -15,7 +16,7 @@ export function Fader(props: FaderProps) {
         props.setValue(vol);
     }, [props.setValue]);
 
-    const wheelHandler = useCallback((e: WheelEvent<HTMLDivElement>) => {
+    const wheelRef = useWheelControl<HTMLDivElement>((e) => {
         const delta = e.deltaY / steps * 2;
 
         if ((e.deltaY < 0 && props.value < steps) ||
@@ -26,12 +27,12 @@ export function Fader(props: FaderProps) {
             newVal = newVal > steps ? steps : newVal;
             props.setValue(newVal);
         }
-    }, [props.value, props.setValue]);
+    });
 
     const className = "fader" + (props.color ? (" " + props.color) : "");
 
     return (
-        <div className={className} onWheel={wheelHandler}>
+        <div className={className} ref={wheelRef}>
             <input type="range" max={steps} value={props.value} onChange={onChange}></input>
         </div>
     );
