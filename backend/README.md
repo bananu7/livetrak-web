@@ -405,6 +405,24 @@ Responses carry `Accept-Ranges: bytes`, `Content-Type` (`audio/mp4` for m4a,
 Files are read in 256 KiB chunks only as the client consumes them, and the file
 is closed when the client disconnects.
 
+#### `?stream=1`: audio in slices
+
+The player's `<audio>` elements add `?stream=1`. With it, a 206 for an audio
+file carries at most `STREAM_RANGE_BYTES` (default 262144): `Range: bytes=0-`
+is answered with `Content-Range: bytes 0-262143/size` and exactly that many
+bytes, and the element asks for the next slice when it wants it (a 206 may hold
+less than was asked for, RFC 9110 §15.3.7). Ranges that fit in a slice, requests
+without `Range` (200, the whole file), 304, 416 and `If-Range` behave as above.
+Without the flag, and for peaks and the ZDT, ranges are served whole, so a
+download that resumes with `Range` still gets the rest in one response.
+
+Why: a media element stops reading once it has buffered enough. Over HTTP/2 the
+unread rest of every open response counts against the one flow-control window
+the whole connection shares; with ten tracks of whole-file responses that
+window was at 0 while they played, and a small API answer's body arrived 8 to
+15 s late or not within the page's 15 s timeout. The reasoning behind the
+default size is next to `DEFAULT_STREAM_RANGE_BYTES` in `src/files.ts`.
+
 ## Configuration
 
 | Variable | |
@@ -421,6 +439,7 @@ is closed when the client disconnects.
 | `SONG_COVERS_DIR` | optional: cache for downloaded song covers. Default `song-covers` inside `UPLOAD_DIR` (same volume, same reason as `SONG_FILES_DIR`); created at start |
 | `TRUSTED_PROXIES` | optional, comma-separated IPs/CIDRs of proxies in front of Traefik (see below) |
 | `SLOW_REQUEST_MS` | optional: a request that takes at least this many milliseconds gets one log line (see [Slow request log](#slow-request-log)). Default `500`; `0` turns the log off |
+| `STREAM_RANGE_BYTES` | optional: the most bytes in one answer to an `<audio>` element's range request (see [`?stream=1`](#stream1-audio-in-slices)). Default `262144`; `0` serves ranges whole, as before |
 
 `npm run users` needs only `DATABASE_URL`, `AUTH_SECRET` and `PUBLIC_URL`.
 

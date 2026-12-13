@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NameGroupResult, RegionGroup, Song, SuggestedRegion } from '../../backend/src/api/types';
 import {
-    ApiError, WRITE_TIMEOUT_MS, acceptSuggestion, fileUrl, getSession, listRegionGroups, listSongs, listSuggestions, rejectRegion, restoreRegion,
+    ApiError, WRITE_TIMEOUT_MS, acceptSuggestion, getSession, listRegionGroups, listSongs, listSuggestions, rejectRegion, restoreRegion, streamUrl,
 } from '../api';
 import { formatClock, formatDay, formatLength, formatRange, sessionHref, sessionName } from '../songs/songs';
 import { STALE_HINT, acceptOutcome, previewTrack, scoreHint, takeDay } from '../suggestions/suggestions';
@@ -207,7 +207,7 @@ export function SuggestionReview() {
                                     </>}
                                 </div>
                                 {preview === row.regionId && track && !state.done &&
-                                    <TakePreview key={row.regionId} src={fileUrl(row.sessionId, track.file)} name={track.name ?? track.file}
+                                    <TakePreview key={row.regionId} src={streamUrl(row.sessionId, track.file)} name={track.name ?? track.file}
                                         startSeconds={row.startSeconds} endSeconds={row.endSeconds} />}
                                 {state.error && <div className="rowError" role="alert">{state.error}</div>}
                             </li>

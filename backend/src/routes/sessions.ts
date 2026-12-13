@@ -8,7 +8,7 @@ import { sql } from 'kysely';
 import type {
     ApiError, SessionDetail, SessionMarker, SessionMix, SessionNote, SessionSummary, SessionTrack,
 } from '../api/types.js';
-import { listServableFiles, resolveFileInFolder, resolveSessionFolder, serveFile } from '../files.js';
+import { DEFAULT_STREAM_RANGE_BYTES, contentType, listServableFiles, resolveFileInFolder, resolveSessionFolder, serveFile } from '../files.js';
 import { regionQuery, toSessionRegion } from '../db/regions.js';
 import { requireRole, type RouteModule } from '../http.js';
 
@@ -33,7 +33,7 @@ function iso(d: Date | string | null): string | null {
 const badId = (): ApiError => ({ error: 'invalid session id' });
 const notFound = (): ApiError => ({ error: 'not found' });
 
-export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
+export const sessionRoutes: RouteModule = (app, { db, sessionRoot, streamRangeBytes = DEFAULT_STREAM_RANGE_BYTES }) => {
     app.get('/api/sessions', requireRole('listener'), async c => {
         const rows = await db.selectFrom('sessions as s')
             .select(['s.id', 's.folder', 's.recordedAt', 's.title', 's.goldenAt'])
@@ -174,7 +174,11 @@ export const sessionRoutes: RouteModule = (app, { db, sessionRoot }) => {
         const path = folderPath && await resolveFileInFolder(folderPath, name);
         if (!path)
             return c.json(notFound(), 404);
-        return serveFile(c.req.raw, path, name);
+        // ?stream=1 is how the player's <audio> elements ask (fileUrl's sibling
+        // streamUrl in the web app): their ranges are answered a slice at a time.
+        // Anything else that reads this route gets its ranges whole.
+        const sliced = c.req.query('stream') === '1' && contentType(name).startsWith('audio/');
+        return serveFile(c.req.raw, path, name, { maxRangeBytes: sliced ? streamRangeBytes : 0 });
     });
 
     // The beats inside a region, for the player's tempo line: read off the
